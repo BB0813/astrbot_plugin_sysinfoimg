@@ -1420,6 +1420,106 @@ def estimate_logical_height(
     return sum(blocks) + gap * (len(blocks) - 1)
 
 
+PROFILE_PRESETS: Dict[str, Dict[str, Any]] = {
+    # A profile is a named bundle of settings applied on top of the user's
+    # configuration. It exists so a chat-friendly or a detail-heavy view is
+    # one switch away instead of a dozen individual tweaks.
+    "default": {},
+    "chat": {
+        "width": 900,
+        "render_scale": 2,
+        "top_n": 5,
+        "show_system_history_panel": False,
+        "show_token_top": False,
+        "density": "compact",
+    },
+    "personal": {
+        "width": 1080,
+        "height": 2100,
+        "render_scale": 3,
+        "top_n": 10,
+        "show_system_history_panel": True,
+        "show_token_top": True,
+        "density": "normal",
+    },
+    "lightweight": {
+        "width": 900,
+        "render_scale": 2,
+        "top_n": 3,
+        "show_system_history_panel": False,
+        "show_token_top": False,
+        "show_astrbot_stats": False,
+        "density": "compact",
+    },
+}
+
+LAYOUT_PRESETS: Dict[str, Dict[str, Any]] = {
+    # Layouts control how the sections are arranged and which of them are
+    # shown at all.
+    "vertical": {},
+    "horizontal": {"columns": 2, "width": 1280},
+    "compact": {"density": "compact"},
+    "system_only": {"show_astrbot_stats": False},
+    "astrbot_only": {"show_system_metrics": False},
+}
+
+DENSITY_VALUES = ("normal", "compact")
+
+# Settings a profile or layout may set, but never over an explicit user choice.
+_PRESET_OVERRIDABLE = (
+    "width",
+    "height",
+    "render_scale",
+    "top_n",
+    "show_system_history_panel",
+    "show_token_top",
+    "density",
+)
+
+
+def resolve_presentation(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Apply the profile and layout presets on top of the user configuration.
+
+    Explicit user settings win over the presets, so switching the profile
+    never silently overrides something the user configured on purpose.
+    """
+    effective = dict(cfg or {})
+
+    profile = str(effective.get("profile", "default") or "default")
+    if profile not in PROFILE_PRESETS:
+        profile = "default"
+    layout = str(effective.get("layout", "vertical") or "vertical")
+    if layout not in LAYOUT_PRESETS:
+        layout = "vertical"
+
+    # The presets only fill in what the user did not choose explicitly.
+    user_keys = {key for key, value in effective.items() if value not in (None, "")}
+    for source in (PROFILE_PRESETS[profile], LAYOUT_PRESETS[layout]):
+        for key, value in source.items():
+            if key in _PRESET_OVERRIDABLE and key in user_keys:
+                continue
+            effective.setdefault(key, value)
+
+    density = str(effective.get("density", "normal") or "normal")
+    if density not in DENSITY_VALUES:
+        density = "normal"
+
+    columns = int(effective.get("columns", 1) or 1)
+    if columns not in (1, 2):
+        columns = 1
+
+    return {
+        "cfg": effective,
+        "profile": profile,
+        "layout": layout,
+        "density": density,
+        "columns": columns,
+        "show_astrbot_stats": bool(effective.get("show_astrbot_stats", True)),
+        "show_system_metrics": bool(effective.get("show_system_metrics", True)),
+        "show_token_top": bool(effective.get("show_token_top", True)),
+    }
+
+
 async def build_dashboard_render_data(
     context: Any,
     cfg: Dict[str, Any],
@@ -1428,6 +1528,8 @@ async def build_dashboard_render_data(
     background_fit_css: str = 'cover',
     umo: Optional[str] = None,
 ) -> Dict[str, Any]:
+    presentation = resolve_presentation(cfg)
+    cfg = presentation["cfg"]
     locale = str(cfg.get('locale', 'zh'))
     theme = str(cfg.get('theme', 'custom_dashboard'))
     logical_width = max(960, int(cfg.get('width', 960)))
@@ -1483,7 +1585,24 @@ async def build_dashboard_render_data(
     history_chart_hours = max(1, int(cfg.get('history_chart_hours', 24) or 24))
     history_chart_points = max(12, int(cfg.get('history_chart_points', 36) or 36))
 
-    stats = await collect_astrbot_dashboard_stats(context, hours=24, umo=umo)
+    show_astrbot_stats = presentation["show_astrbot_stats"]
+    show_system_metrics = presentation["show_system_metrics"]
+    show_token_top = presentation["show_token_top"]
+
+    if show_astrbot_stats:
+        stats = await collect_astrbot_dashboard_stats(context, hours=24, umo=umo)
+    else:
+        # The system-only layout never shows these numbers, and collecting
+        # them costs a set of database round trips on every render.
+        stats = {
+            'message_total': 0,
+            'today_tokens': 0,
+            'message_chart': build_line_chart([]),
+            'platform_ranking': [],
+            'token_chart_bars': [],
+            'token_top': [],
+            'data_sources': {'runtime': {'source': 'skipped', 'status': 'skipped', 'detail': 'astrbot stats hidden'}},
+        }
     sysinfo = await collect_system_info(
         show_cpu=show_cpu,
         show_memory=show_memory,
@@ -1525,7 +1644,7 @@ async def build_dashboard_render_data(
         bar_colors=bar_colors,
         include_gpu=show_gpu_card,
         include_temperature=show_temperature_card,
-    ) if show_system_history_panel else None
+    ) if (show_system_history_panel and show_system_metrics) else None
     system = collect_system_snapshot()
     now = datetime.datetime.now()
     uptime = format_duration(now.timestamp() - psutil.boot_time())
@@ -1544,125 +1663,132 @@ async def build_dashboard_render_data(
     iface_names = [str(item.get('name', '')) for item in (sysinfo.get('net_per') or []) if item.get('name')]
     network_note = ' / '.join(iface_names[:2]) if show_network_per_iface and iface_names else texts['network']
 
-    summary_cards = [
-        {'label': texts['platform_count'], 'value': format_full_number(stats.get('platform_count', 0)), 'note': texts['message_overview']},
-        {'label': texts['message_total'], 'value': format_full_number(stats.get('message_total', 0)), 'note': texts['messages_24h']},
-        {'label': texts['today_tokens'], 'value': format_short_number(stats.get('today_tokens', 0)), 'note': texts['tokens_24h']},
-    ]
+    summary_cards: List[Dict[str, Any]] = []
+    if show_astrbot_stats:
+        summary_cards = [
+            {'label': texts['platform_count'], 'value': format_full_number(stats.get('platform_count', 0)), 'note': texts['message_overview']},
+            {'label': texts['message_total'], 'value': format_full_number(stats.get('message_total', 0)), 'note': texts['messages_24h']},
+            {'label': texts['today_tokens'], 'value': format_short_number(stats.get('today_tokens', 0)), 'note': texts['tokens_24h']},
+        ]
     if show_uptime:
         summary_cards.append({'label': texts['uptime'], 'value': uptime, 'note': now.strftime('%Y-%m-%d %H:%M')})
 
     system_metric_cards: List[Dict[str, Any]] = []
-    if show_cpu:
-        system_metric_cards.append({
-            'label': texts['cpu'],
-            'value': f"{clamp_percent(sysinfo.get('cpu_percent', 0))}%",
-            'note': sysinfo.get('processor', system['processor']),
-            'progress': clamp_percent(sysinfo.get('cpu_percent', 0)),
-            'progress_color': bar_colors['cpu'],
-        })
-    if mem:
-        system_metric_cards.append({
-            'label': texts['memory'],
-            'value': f"{clamp_percent(mem.get('percent', 0))}%",
-            'note': f"{mem.get('used_h', '0 B')} / {mem.get('total_h', '0 B')}",
-            'progress': clamp_percent(mem.get('percent', 0)),
-            'progress_color': bar_colors['memory'],
-        })
-    if swap:
-        system_metric_cards.append({
-            'label': texts['swap'],
-            'value': f"{clamp_percent(swap.get('percent', 0))}%",
-            'note': f"{swap.get('used_h', '0 B')} / {swap.get('total_h', '0 B')}",
-            'progress': clamp_percent(swap.get('percent', 0)),
-            'progress_color': bar_colors['swap'],
-        })
-    if disk_total:
-        system_metric_cards.append({
-            'label': texts['disk'],
-            'value': f"{clamp_percent(disk_total.get('percent', 0))}%",
-            'note': f"{disk_total.get('used_h', '0 B')} / {disk_total.get('total_h', '0 B')}",
-            'progress': clamp_percent(disk_total.get('percent', 0)),
-            'progress_color': bar_colors['disk'],
-        })
-    if show_network:
-        system_metric_cards.append({
-            'label': texts['upload'],
-            'value': sysinfo.get('net_sent_str', '0 B/s'),
-            'note': network_note,
-            'progress': clamp_percent((net_sent / net_peak) * 100) if net_peak else 0,
-            'progress_color': bar_colors['network'],
-        })
-        system_metric_cards.append({
-            'label': texts['download'],
-            'value': sysinfo.get('net_recv_str', '0 B/s'),
-            'note': network_note,
-            'progress': clamp_percent((net_recv / net_peak) * 100) if net_peak else 0,
-            'progress_color': bar_colors['network'],
-        })
+    if show_system_metrics:
+        if show_cpu:
+            system_metric_cards.append({
+                'label': texts['cpu'],
+                'value': f"{clamp_percent(sysinfo.get('cpu_percent', 0))}%",
+                'note': sysinfo.get('processor', system['processor']),
+                'progress': clamp_percent(sysinfo.get('cpu_percent', 0)),
+                'progress_color': bar_colors['cpu'],
+            })
+        if mem:
+            system_metric_cards.append({
+                'label': texts['memory'],
+                'value': f"{clamp_percent(mem.get('percent', 0))}%",
+                'note': f"{mem.get('used_h', '0 B')} / {mem.get('total_h', '0 B')}",
+                'progress': clamp_percent(mem.get('percent', 0)),
+                'progress_color': bar_colors['memory'],
+            })
+        if swap:
+            system_metric_cards.append({
+                'label': texts['swap'],
+                'value': f"{clamp_percent(swap.get('percent', 0))}%",
+                'note': f"{swap.get('used_h', '0 B')} / {swap.get('total_h', '0 B')}",
+                'progress': clamp_percent(swap.get('percent', 0)),
+                'progress_color': bar_colors['swap'],
+            })
+        if disk_total:
+            system_metric_cards.append({
+                'label': texts['disk'],
+                'value': f"{clamp_percent(disk_total.get('percent', 0))}%",
+                'note': f"{disk_total.get('used_h', '0 B')} / {disk_total.get('total_h', '0 B')}",
+                'progress': clamp_percent(disk_total.get('percent', 0)),
+                'progress_color': bar_colors['disk'],
+            })
+        if show_network:
+            system_metric_cards.append({
+                'label': texts['upload'],
+                'value': sysinfo.get('net_sent_str', '0 B/s'),
+                'note': network_note,
+                'progress': clamp_percent((net_sent / net_peak) * 100) if net_peak else 0,
+                'progress_color': bar_colors['network'],
+            })
+            system_metric_cards.append({
+                'label': texts['download'],
+                'value': sysinfo.get('net_recv_str', '0 B/s'),
+                'note': network_note,
+                'progress': clamp_percent((net_recv / net_peak) * 100) if net_peak else 0,
+                'progress_color': bar_colors['network'],
+            })
 
-    if show_temperature_card and temperature_info:
-        current_c = _safe_float(temperature_info.get('current_c'), 0.0)
-        reference_c = max(1.0, _safe_float(temperature_info.get('reference_c'), 100.0))
-        temperature_note = f"{temperature_info.get('label', texts['temperature'])} / {texts['sensor_count']} {temperature_info.get('sensor_count', 1)}"
-        average_c = temperature_info.get('average_c')
-        if average_c not in (None, ''):
-            temperature_note += f" / AVG {average_c}°C"
-        system_metric_cards.append({
-            'label': texts['temperature'],
-            'value': f"{current_c:g}°C",
-            'note': temperature_note,
-            'progress': clamp_percent(current_c / reference_c * 100),
-            'progress_color': bar_colors['cpu'],
-        })
-    if show_battery_card and battery_info:
-        battery_percent = clamp_percent(battery_info.get('percent', 0))
-        battery_note = texts['charging'] if battery_info.get('plugged') else texts['on_battery']
-        if battery_info.get('time_left'):
-            battery_note = f"{battery_note} / {battery_info.get('time_left')}"
-        system_metric_cards.append({
-            'label': texts['battery'],
-            'value': f"{battery_percent}%",
-            'note': battery_note,
-            'progress': battery_percent,
-            'progress_color': bar_colors['memory'],
-        })
-    if show_gpu_card and gpu_info:
-        gpu_util = clamp_percent(gpu_info.get('util_percent', gpu_info.get('mem_percent', 0)))
-        gpu_note_parts = [truncate(str(gpu_info.get('name', texts['gpu'])), 32)]
-        if gpu_info.get('temp_c') not in (None, ''):
-            gpu_note_parts.append(f"{gpu_info.get('temp_c')}°C")
-        if gpu_info.get('memory_total_h'):
-            gpu_note_parts.append(f"{gpu_info.get('memory_used_h', '0 B')} / {gpu_info.get('memory_total_h', '0 B')}")
-        system_metric_cards.append({
-            'label': texts['gpu'],
-            'value': f"{gpu_util}%",
-            'note': ' / '.join(part for part in gpu_note_parts if part),
-            'progress': gpu_util,
-            'progress_color': default_accent,
-        })
-    if show_container_card and container_info:
-        running_count = int(container_info.get('running', 0) or 0)
-        total_count = max(running_count, int(container_info.get('total', 0) or 0))
-        stopped_count = max(0, int(container_info.get('stopped', 0) or 0))
-        names = ', '.join(container_info.get('names') or [])
-        stopped_names = ', '.join(container_info.get('stopped_names') or [])
-        container_note = f"{container_info.get('runtime', 'docker')} / {running_count}/{total_count}"
-        if stopped_count:
-            container_note += f" / {texts['stopped_containers']} {stopped_count}"
-        if stopped_names:
-            container_note += f" / {truncate(stopped_names, 36)}"
-        elif names:
-            container_note += f" / {truncate(names, 36)}"
-        system_metric_cards.append({
-            'label': texts['containers'],
-            'value': f"{running_count}/{total_count}",
-            'note': container_note,
-            'progress': clamp_percent((running_count / total_count) * 100) if total_count else 0,
-            'progress_color': default_accent,
-        })
+        if show_temperature_card and temperature_info:
+            current_c = _safe_float(temperature_info.get('current_c'), 0.0)
+            reference_c = max(1.0, _safe_float(temperature_info.get('reference_c'), 100.0))
+            temperature_note = f"{temperature_info.get('label', texts['temperature'])} / {texts['sensor_count']} {temperature_info.get('sensor_count', 1)}"
+            average_c = temperature_info.get('average_c')
+            if average_c not in (None, ''):
+                temperature_note += f" / AVG {average_c}°C"
+            system_metric_cards.append({
+                'label': texts['temperature'],
+                'value': f"{current_c:g}°C",
+                'note': temperature_note,
+                'progress': clamp_percent(current_c / reference_c * 100),
+                'progress_color': bar_colors['cpu'],
+            })
+        if show_battery_card and battery_info:
+            battery_percent = clamp_percent(battery_info.get('percent', 0))
+            battery_note = texts['charging'] if battery_info.get('plugged') else texts['on_battery']
+            if battery_info.get('time_left'):
+                battery_note = f"{battery_note} / {battery_info.get('time_left')}"
+            system_metric_cards.append({
+                'label': texts['battery'],
+                'value': f"{battery_percent}%",
+                'note': battery_note,
+                'progress': battery_percent,
+                'progress_color': bar_colors['memory'],
+            })
+        if show_gpu_card and gpu_info:
+            gpu_util = clamp_percent(gpu_info.get('util_percent', gpu_info.get('mem_percent', 0)))
+            gpu_note_parts = [truncate(str(gpu_info.get('name', texts['gpu'])), 32)]
+            if gpu_info.get('temp_c') not in (None, ''):
+                gpu_note_parts.append(f"{gpu_info.get('temp_c')}°C")
+            if gpu_info.get('memory_total_h'):
+                gpu_note_parts.append(f"{gpu_info.get('memory_used_h', '0 B')} / {gpu_info.get('memory_total_h', '0 B')}")
+            system_metric_cards.append({
+                'label': texts['gpu'],
+                'value': f"{gpu_util}%",
+                'note': ' / '.join(part for part in gpu_note_parts if part),
+                'progress': gpu_util,
+                'progress_color': default_accent,
+            })
+        if show_container_card and container_info:
+            running_count = int(container_info.get('running', 0) or 0)
+            total_count = max(running_count, int(container_info.get('total', 0) or 0))
+            stopped_count = max(0, int(container_info.get('stopped', 0) or 0))
+            names = ', '.join(container_info.get('names') or [])
+            stopped_names = ', '.join(container_info.get('stopped_names') or [])
+            container_note = f"{container_info.get('runtime', 'docker')} / {running_count}/{total_count}"
+            if stopped_count:
+                container_note += f" / {texts['stopped_containers']} {stopped_count}"
+            if stopped_names:
+                container_note += f" / {truncate(stopped_names, 36)}"
+            elif names:
+                container_note += f" / {truncate(names, 36)}"
+            system_metric_cards.append({
+                'label': texts['containers'],
+                'value': f"{running_count}/{total_count}",
+                'note': container_note,
+                'progress': clamp_percent((running_count / total_count) * 100) if total_count else 0,
+                'progress_color': default_accent,
+            })
 
-    token_top = [dict(row, progress_color=default_accent) for row in with_ratio(stats.get('token_top', []), 'raw')]
+    token_top = (
+        [dict(row, progress_color=default_accent) for row in with_ratio(stats.get('token_top', []), 'raw')]
+        if show_token_top
+        else []
+    )
     platform_ranking_rows = [dict(row, progress_color=default_accent) for row in with_ratio(stats.get('platform_ranking', []), 'raw')]
     token_chart_bars = [dict(bar, color=default_accent) for bar in stats.get('token_chart_bars', [])]
     model_resolution = stats.get('model_resolution') or {}
@@ -1740,7 +1866,9 @@ async def build_dashboard_render_data(
             })
 
     bottom_panel: Optional[Dict[str, Any]] = None
-    if bottom_right_panel == 'processes':
+    if not show_system_metrics:
+        bottom_panel = None
+    elif bottom_right_panel == 'processes':
         if show_top_processes:
             bottom_panel = {
                 'kicker': texts['system_status'],

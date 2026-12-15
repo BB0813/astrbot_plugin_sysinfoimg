@@ -2,9 +2,11 @@ import psutil
 import os
 import asyncio
 import platform
+import re
 import sys
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import List, Dict, Tuple, Optional, Any
 from astrbot.api import logger
@@ -17,6 +19,51 @@ try:
     from .utils import fmt_bytes, fmt_rate, fmt_duration, detect_linux_distro
 except ImportError:
     from utils import fmt_bytes, fmt_rate, fmt_duration, detect_linux_distro
+
+def _apfs_container(device: str) -> str:
+    """Return the APFS container a device belongs to.
+
+    macOS device names look like /dev/disk3s1, where "disk3" is the container
+    and "s1" the volume within it. Volumes of the same container all report
+    the same capacity.
+    """
+    name = os.path.basename(str(device or ""))
+    match = re.match(r'^(disk\d+)', name)
+    return match.group(1) if match else ""
+
+
+def _is_macos_shadow_volume(mountpoint: str) -> bool:
+    """Return True for the APFS sub-volumes that shadow the macOS data volume.
+
+    macOS exposes the sealed system volume, the preboot volume, the update
+    volume and the VM volume as separate mount points. They all live on the
+    same container as /System/Volumes/Data and report the same capacity, so
+    summing them counted the same disk several times over.
+    """
+    if platform.system() != "Darwin":
+        return False
+    mount = str(mountpoint or "")
+    if not mount.startswith("/System/Volumes/"):
+        return False
+    return mount != "/System/Volumes/Data"
+
+
+def _is_loopback(name: str) -> bool:
+    """Detect a loopback interface by name.
+
+    Linux calls it "lo", macOS "lo0", and Windows "Loopback Pseudo-Interface 1".
+    Excluding only "lo" let the macOS loopback inflate the totals with purely
+    local traffic.
+    """
+    lowered = str(name or "").strip().lower()
+    if not lowered:
+        return False
+    if lowered.startswith("loopback"):
+        return True
+    if lowered == "lo":
+        return True
+    return len(lowered) <= 4 and lowered.startswith("lo") and lowered[2:].isdigit()
+
 
 def norm_mounts(parts_cfg: List[str]) -> List[str]:
     """Normalize mount points for different OS."""
@@ -64,7 +111,12 @@ def list_disks(parts_cfg: List[str]) -> Tuple[List[Dict], int, int]:
 
     ignore_fstypes = {'squashfs', 'overlay', 'tmpfs', 'devtmpfs', 'iso9660', 'tracefs', 'cgroup', 'sysfs', 'proc', 'autofs', 'fuse.sshfs'}
     ignore_paths = {'/proc', '/sys', '/dev', '/run', '/boot', '/snap'}
-    ignore_path_prefixes = ('/var/lib/docker', '/var/lib/kubelet', '/var/lib/containers', '/run/docker', '/run/user', '/etc/')
+    ignore_path_prefixes = (
+        '/var/lib/docker', '/var/lib/kubelet', '/var/lib/containers',
+        '/run/docker', '/run/user', '/etc/',
+        # macOS mounts the simulator and cryptex runtime volumes under here.
+        '/private/var/run', '/private/var/db',
+    )
 
     system_drive = None
     if os.name == 'nt':
@@ -76,37 +128,64 @@ def list_disks(parts_cfg: List[str]) -> Tuple[List[Dict], int, int]:
                 partitions = psutil.disk_partitions(all=True)
 
         seen_devices = set()
+        # macOS exposes one mount point per APFS volume and they all report
+        # the capacity of the container they share, so the candidates are
+        # grouped per container and the volume that actually holds the data
+        # wins. Counting them separately reported a 460 GB disk as 1.4 TB.
+        container_candidates: Dict[str, Dict[str, Any]] = {}
+
         for p in partitions:
             if p.mountpoint == '/':
                 pass
             elif p.fstype in ignore_fstypes: continue
-            
+
             if p.mountpoint in ignore_paths: continue
             if any(p.mountpoint.startswith(prefix) for prefix in ignore_path_prefixes): continue
             if 'ro' in p.opts and 'loop' in p.device: continue
-            if p.device.startswith('/dev/'):
-                if p.device in seen_devices: continue
-                seen_devices.add(p.device)
 
             mp = p.mountpoint
             try:
+                if _is_macos_shadow_volume(mp):
+                    continue
+
                 du = psutil.disk_usage(mp)
                 if du.total < 100 * 1024 * 1024 and mp != '/': continue
-                
+
+                container = _apfs_container(p.device)
+                if container:
+                    current = container_candidates.get(container)
+                    if current is None or du.used > current["used_raw"]:
+                        container_candidates[container] = {
+                            "mount": mp,
+                            "fstype": p.fstype,
+                            "used_raw": du.used,
+                        }
+                    continue
+
+                if p.device.startswith('/dev/'):
+                    if p.device in seen_devices: continue
+                    seen_devices.add(p.device)
+
                 # Check system disk
                 is_system = False
                 if os.name == 'nt':
                      if system_drive and mp.upper().startswith(system_drive.upper()):
                          is_system = True
-                elif mp == '/':
+                elif mp == '/' or mp == '/System/Volumes/Data':
                      is_system = True
-                
+
                 add_disk(mp, p.fstype)
                 if disks and disks[-1]["mount"] == mp:
                     disks[-1]["is_system"] = is_system
-                    
+
             except Exception:
                 pass
+
+        for candidate in container_candidates.values():
+            mount = candidate["mount"]
+            add_disk(mount, candidate["fstype"])
+            if disks and disks[-1]["mount"] == mount:
+                disks[-1]["is_system"] = mount in ("/", "/System/Volumes/Data")
     except Exception as e:
         logger.warning(f"Error listing partitions: {e}")
         
@@ -405,6 +484,45 @@ def _build_host_capabilities(battery: Optional[Dict[str, Any]], temperature: Opt
     }
 
 
+def _cpu_percent_from_delta(start: Any, end: Any) -> float:
+    """CPU busy percentage from two psutil.cpu_times() snapshots.
+
+    psutil.cpu_percent(interval=None) keeps its baseline in a module global,
+    so two collections that overlap each other steal the baseline from the
+    other and one of them reports a bogus value. Comparing our own snapshots
+    keeps concurrent collections independent.
+    """
+    busy = 0.0
+    idle = 0.0
+    for field in ("user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal"):
+        before = getattr(start, field, None)
+        after = getattr(end, field, None)
+        if before is None or after is None:
+            continue
+        delta = max(0.0, float(after) - float(before))
+        if field == "idle":
+            idle += delta
+        else:
+            busy += delta
+    total = busy + idle
+    if total <= 0:
+        return 0.0
+    return max(0.0, min(100.0, busy / total * 100.0))
+
+
+def _process_cpu_percent(before: Any, after: Any, elapsed: float) -> float:
+    """CPU percentage of one process from two cpu_times() snapshots."""
+    if before is None or after is None or elapsed <= 0:
+        return 0.0
+    try:
+        delta = (float(after.user) - float(before.user)) + (
+            float(after.system) - float(before.system)
+        )
+    except (AttributeError, TypeError, ValueError):
+        return 0.0
+    return max(0.0, min(100.0, delta / elapsed * 100.0))
+
+
 async def collect_system_info(
     show_cpu: bool = True,
     show_memory: bool = True,
@@ -427,32 +545,68 @@ async def collect_system_info(
     """Collect all system metrics."""
     
     # --- Phase 1: Initialization & Pre-heat ---
-    if show_cpu:
-        psutil.cpu_percent(interval=None)
+    cpu_started_at = time.monotonic()
+    cpu_times_start = psutil.cpu_times() if show_cpu else None
 
     net_start = None
+    net_started_at = 0.0
     if show_network:
         try:
             net_start = psutil.net_io_counters(pernic=True)
+            net_started_at = time.monotonic()
         except Exception: pass
 
-    procs_list = []
+    procs_list: List[Any] = []
+    proc_cpu_start: Dict[int, Any] = {}
+    proc_meta: Dict[int, Dict[str, str]] = {}
     if show_top_processes:
         try:
-            # "cmdline" is deliberately not requested here: psutil reads
-            # /proc/<pid>/cmdline for every process, which is by far the most
-            # expensive attribute. It is fetched lazily for the handful of
-            # processes that actually make it onto the dashboard.
-            for p in psutil.process_iter(['pid', 'name', 'username']):
+            # Walking every process resolves every user name, which costs a
+            # getpwuid call per distinct uid. Keep it off the event loop.
+            def _scan_processes() -> List[Any]:
+                found = []
+                # "cmdline" is deliberately not requested here: psutil reads
+                # /proc/<pid>/cmdline for every process, which is by far the
+                # most expensive attribute. It is fetched lazily for the
+                # handful of processes that make it onto the dashboard.
+                for p in psutil.process_iter(['pid', 'name', 'username']):
+                    try:
+                        found.append(p)
+                    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                        pass
+                return found
+
+            procs_list = await asyncio.to_thread(_scan_processes)
+            # p.info is not guaranteed to be populated on every psutil
+            # version, so fall back to reading the attributes directly.
+            for p in procs_list:
                 try:
-                    p.cpu_percent() # Init call
-                    procs_list.append(p)
+                    info = getattr(p, "info", None) or {}
+                    name = info.get("name") or ""
+                    username = info.get("username") or ""
+                    if not name:
+                        name = p.name() or ""
+                    if not username:
+                        username = p.username() or ""
+                    proc_meta[p.pid] = {"name": name, "username": username}
+                except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, OSError):
+                    continue
+            for p in procs_list:
+                try:
+                    proc_cpu_start[p.pid] = p.cpu_times()
                 except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                     pass
         except Exception: pass
 
     # --- Phase 2: Sampling Window ---
-    await asyncio.sleep(1.0)
+    # Only wait when a metric actually needs two samples. The host diagnostic
+    # command asks for nothing that needs sampling and used to pay a full
+    # second for it.
+    needs_window = show_cpu or show_network or (show_top_processes and procs_list)
+    window_elapsed = 0.0
+    if needs_window:
+        await asyncio.sleep(1.0)
+        window_elapsed = max(0.001, time.monotonic() - cpu_started_at)
 
     # --- Phase 3: Collection ---
     data = {}
@@ -480,7 +634,15 @@ async def collect_system_info(
         data["load_avg"] = "N/A"
 
     # CPU
-    data["cpu_percent"] = psutil.cpu_percent(interval=None) if show_cpu else 0
+    if show_cpu:
+        try:
+            data["cpu_percent"] = round(
+                _cpu_percent_from_delta(cpu_times_start, psutil.cpu_times()), 1
+            )
+        except Exception:
+            data["cpu_percent"] = 0
+    else:
+        data["cpu_percent"] = 0
 
     # Memory
     if show_memory:
@@ -509,7 +671,9 @@ async def collect_system_info(
     data["disk_total"] = None
     if show_disk:
         norm_parts = norm_mounts(disk_partitions)
-        d_list, t_used, t_total = list_disks(norm_parts)
+        # psutil.disk_usage() blocks for the mount timeout on an unresponsive
+        # NFS or CIFS share, which would freeze the whole bot.
+        d_list, t_used, t_total = await asyncio.to_thread(list_disks, norm_parts)
         data["disk_info"] = d_list
         
         if t_total > 0:
@@ -547,17 +711,23 @@ async def collect_system_info(
     if show_network and net_start:
         try:
             net_end = psutil.net_io_counters(pernic=True)
-            names = network_interfaces or [n for n in net_end.keys() if n != "lo" and n in net_start]
-            
+            # The counters are byte totals, so the delta has to be divided by
+            # the elapsed time to be a rate. The window is only close to one
+            # second: the disk and process scans run inside it.
+            elapsed = max(0.001, time.monotonic() - net_started_at) if net_started_at else 1.0
+            names = network_interfaces or [
+                n for n in net_end.keys() if n in net_start and not _is_loopback(n)
+            ]
+
             for n in names:
                 if n in net_start and n in net_end:
-                    up = max(0, net_end[n].bytes_sent - net_start[n].bytes_sent)
-                    down = max(0, net_end[n].bytes_recv - net_start[n].bytes_recv)
+                    up = max(0.0, (net_end[n].bytes_sent - net_start[n].bytes_sent) / elapsed)
+                    down = max(0.0, (net_end[n].bytes_recv - net_start[n].bytes_recv) / elapsed)
                     data["net_sent"] += up
                     data["net_recv"] += down
                     if show_network_per_iface:
                         data["net_per"].append({"name": n, "up": up, "down": down})
-            
+
             data["net_sent_str"] = fmt_rate(data["net_sent"])
             data["net_recv_str"] = fmt_rate(data["net_recv"])
         except Exception: pass
@@ -609,13 +779,16 @@ async def collect_system_info(
         processed_procs = []
         for p in procs_list:
             try:
-                cpu = p.cpu_percent()
+                try:
+                    cpu = _process_cpu_percent(proc_cpu_start.get(p.pid), p.cpu_times(), window_elapsed)
+                except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                    cpu = 0.0
                 mem_rss = p.memory_info().rss
 
                 processed_procs.append({
                     "pid": p.pid,
-                    "name": p.info.get('name') or "",
-                    "username": p.info.get('username') or "N/A",
+                    "name": (proc_meta.get(p.pid) or {}).get("name") or "",
+                    "username": (proc_meta.get(p.pid) or {}).get("username") or "N/A",
                     "mem": mem_rss,
                     "mem_h": fmt_bytes(mem_rss),
                     "cpu": cpu,
