@@ -196,3 +196,54 @@ class TestNoEncodingCorruption(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestPluginLifecycle(unittest.TestCase):
+    """The scheduler/history loops must not outlive the plugin instance."""
+
+    def _make_plugin(self):
+        from astrbot.api.star import Context
+
+        class FakeContext(Context):
+            def __init__(self):
+                self.configs = {}
+
+            def get_config(self, umo=None):
+                return self.configs.get(umo, {})
+
+            def get_all_stars(self):
+                return []
+
+        return main.ImgSysInfoPlugin(FakeContext(), {})
+
+    def test_initialize_starts_and_terminate_stops_the_loops(self):
+        import asyncio
+
+        async def scenario():
+            plugin = self._make_plugin()
+            self.assertEqual(plugin._background_tasks, [])
+            await plugin.initialize()
+            self.assertEqual(len(plugin._background_tasks), 2)
+            # Idempotent: a second initialize() must not spawn duplicates.
+            await plugin.initialize()
+            self.assertEqual(len(plugin._background_tasks), 2)
+
+            await plugin.terminate()
+            self.assertEqual(plugin._background_tasks, [])
+
+        asyncio.run(scenario())
+
+    def test_terminate_is_safe_without_initialize(self):
+        import asyncio
+
+        async def scenario():
+            plugin = self._make_plugin()
+            await plugin.terminate()
+
+        asyncio.run(scenario())
+
+    def test_initialize_without_a_running_loop_does_not_raise(self):
+        plugin = self._make_plugin()
+        # No running loop in a plain sync test: the helper must degrade quietly.
+        plugin._start_background_tasks()
+        self.assertEqual(plugin._background_tasks, [])

@@ -7,37 +7,53 @@ from typing import Dict, Any, Optional, Tuple
 
 logger = logging.getLogger("astrbot")
 
+_DISTRO_CACHE: Optional[str] = None
+
+
 def detect_linux_distro() -> str:
-    """Detect Linux distribution."""
+    """Detect Linux distribution.
+
+    The result cannot change while the process is running, so it is cached:
+    the lookup shells out to ``lsb_release`` on hosts without /etc/os-release.
+    """
+    global _DISTRO_CACHE
+    if _DISTRO_CACHE is not None:
+        return _DISTRO_CACHE
+
+    result = "unknown"
     try:
         if os.path.exists('/etc/os-release'):
             with open('/etc/os-release', 'r') as f:
                 for line in f:
                     if line.startswith('ID='):
-                        return line.split('=')[1].strip().strip('"').lower()
+                        result = line.split('=')[1].strip().strip('"').lower()
+                        break
 
-        try:
-            result = subprocess.run(['lsb_release', '-i'], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            if result.stdout:
-                return result.stdout.split(':')[1].strip().lower()
-        except Exception:
-            pass
+        if result == "unknown":
+            try:
+                proc = subprocess.run(['lsb_release', '-i'], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                if proc.stdout:
+                    result = proc.stdout.split(':')[1].strip().lower()
+            except Exception:
+                pass
 
-        if os.path.exists('/usr/bin/apt-get'):
-            return 'ubuntu'
-        if os.path.exists('/usr/bin/dnf'):
-            return 'fedora'
-        if os.path.exists('/usr/bin/yum'):
-            return 'centos'
-        if os.path.exists('/usr/bin/zypper'):
-            return 'opensuse'
-        if os.path.exists('/usr/bin/pacman'):
-            return 'arch'
-
-        return 'unknown'
+        if result == "unknown":
+            if os.path.exists('/usr/bin/apt-get'):
+                result = 'ubuntu'
+            elif os.path.exists('/usr/bin/dnf'):
+                result = 'fedora'
+            elif os.path.exists('/usr/bin/yum'):
+                result = 'centos'
+            elif os.path.exists('/usr/bin/zypper'):
+                result = 'opensuse'
+            elif os.path.exists('/usr/bin/pacman'):
+                result = 'arch'
     except Exception as e:
         logger.warning(f"Failed to detect Linux distro: {e}")
-        return 'unknown'
+        result = 'unknown'
+
+    _DISTRO_CACHE = result
+    return result
 
 COMMON_CHINESE_FONT_PATHS = [
     "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",

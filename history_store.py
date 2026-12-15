@@ -60,9 +60,11 @@ def _read_records_unlocked() -> List[Dict[str, float]]:
 
 
 def _write_records_unlocked(records: List[Dict[str, float]]) -> None:
+    # This file is rewritten on every sample and re-read on every lookup, so it
+    # is stored compactly rather than pretty-printed.
     tmp_path = HISTORY_FILE + ".tmp"
     with open(tmp_path, "w", encoding="utf-8") as file:
-        json.dump({"samples": records}, file, ensure_ascii=False, indent=2)
+        json.dump({"samples": records}, file, ensure_ascii=False, separators=(",", ":"))
     os.replace(tmp_path, HISTORY_FILE)
 
 

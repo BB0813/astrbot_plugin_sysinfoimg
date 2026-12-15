@@ -22,9 +22,6 @@ try:
     from .monitor import collect_system_info, list_disks, norm_mounts
     from . import dashboard_runtime as dashboard_runtime_module
     from .utils import (
-        fmt_duration,
-        fmt_rate,
-        get_labels,
         get_messages,
         check_chinese_fonts,
         merge_config,
@@ -40,9 +37,6 @@ except ImportError:
     from monitor import collect_system_info, list_disks, norm_mounts
     import dashboard_runtime as dashboard_runtime_module
     from utils import (
-        fmt_duration,
-        fmt_rate,
-        get_labels,
         get_messages,
         check_chinese_fonts,
         merge_config,
@@ -82,167 +76,6 @@ if not callable(build_stats_diagnostics_payload):
             "data_sources": stats.get("data_sources") or {},
             "warning": "dashboard_runtime.py version mismatch",
         }
-
-THEME_PRESETS = {
-    "custom_dashboard": {
-        "page_bg": "#0f172a",
-        "surface_bg": "rgba(15, 23, 42, 0.78)",
-        "surface_alt": "rgba(30, 41, 59, 0.86)",
-        "border": "rgba(148, 163, 184, 0.22)",
-        "muted_text": "rgba(226, 232, 240, 0.74)",
-        "accent": "#6366f1",
-        "text": "#f8fafc",
-    },
-    "dark_glass": {
-        "page_bg": "#020617",
-        "surface_bg": "rgba(2, 6, 23, 0.72)",
-        "surface_alt": "rgba(15, 23, 42, 0.82)",
-        "border": "rgba(148, 163, 184, 0.18)",
-        "muted_text": "rgba(226, 232, 240, 0.72)",
-        "accent": "#38bdf8",
-        "text": "#f8fafc",
-    },
-    "light_card": {
-        "page_bg": "#e2e8f0",
-        "surface_bg": "rgba(255, 255, 255, 0.88)",
-        "surface_alt": "rgba(248, 250, 252, 0.96)",
-        "border": "rgba(148, 163, 184, 0.28)",
-        "muted_text": "rgba(51, 65, 85, 0.78)",
-        "accent": "#2563eb",
-        "text": "#0f172a",
-    },
-    "neon": {
-        "page_bg": "#09090b",
-        "surface_bg": "rgba(24, 24, 27, 0.82)",
-        "surface_alt": "rgba(39, 39, 42, 0.88)",
-        "border": "rgba(168, 85, 247, 0.26)",
-        "muted_text": "rgba(212, 212, 216, 0.76)",
-        "accent": "#a855f7",
-        "text": "#fafafa",
-    },
-}
-
-
-def _normalize_hex(color: Any, fallback: str) -> str:
-    value = str(color or "").strip()
-    if not value:
-        return fallback
-    if not value.startswith("#"):
-        value = f"#{value}"
-    if re.fullmatch(r"#[0-9a-fA-F]{6}", value):
-        return value.lower()
-    return fallback
-
-
-
-def _hex_to_rgba(color: str, alpha: float) -> str:
-    normalized = _normalize_hex(color, "#6366f1")
-    red = int(normalized[1:3], 16)
-    green = int(normalized[3:5], 16)
-    blue = int(normalized[5:7], 16)
-    return f"rgba({red}, {green}, {blue}, {alpha})"
-
-
-
-def _clamp_percent(value: Any) -> int:
-    try:
-        return max(0, min(100, int(round(float(value)))))
-    except (TypeError, ValueError):
-        return 0
-
-
-
-def _build_theme_tokens(theme: str, accent_color: str, text_color: str) -> Dict[str, str]:
-    preset = dict(THEME_PRESETS.get(theme, THEME_PRESETS["custom_dashboard"]))
-    accent = _normalize_hex(accent_color, preset["accent"])
-    text = _normalize_hex(text_color, preset["text"])
-    return {
-        "page_bg": preset["page_bg"],
-        "surface_bg": preset["surface_bg"],
-        "surface_alt": preset["surface_alt"],
-        "border_color": preset["border"],
-        "muted_text_color": preset["muted_text"],
-        "accent_color": accent,
-        "accent_soft": _hex_to_rgba(accent, 0.16),
-        "accent_glow": _hex_to_rgba(accent, 0.26),
-        "text_color": text,
-        "shadow_color": _hex_to_rgba("#020617", 0.30),
-        "overlay_color": _hex_to_rgba("#020617", 0.58),
-    }
-
-
-
-def _estimate_render_height(metric_count: int, disk_count: int, panel_variant: str, panel_count: int, show_network: bool) -> int:
-    metric_rows = max(1, (metric_count + 2) // 3)
-    height = 280 + metric_rows * 150 + 260
-    if show_network:
-        height += 36
-    if disk_count >= 0:
-        height += 150 + max(disk_count, 1) * 74
-    if panel_variant:
-        row_height = 52
-        if panel_variant == "processes":
-            row_height = 62
-        elif panel_variant == "summary":
-            row_height = 48
-        height += 150 + max(panel_count, 1) * row_height
-    else:
-        height += 50
-    return min(max(height, 920), 2600)
-
-
-def _collect_astrbot_runtime(context: Context) -> Dict[str, Any]:
-    runtime = {
-        "dashboard_username": "",
-        "current_provider": "",
-        "current_model": "",
-        "plugin_count": 0,
-        "platform_count": 0,
-        "provider_count": 0,
-    }
-    acm = getattr(context, "astrbot_config_mgr", None)
-    default_conf = getattr(acm, "default_conf", None)
-    if default_conf is not None:
-        try:
-            dashboard = default_conf.get("dashboard", {}) or {}
-            runtime["dashboard_username"] = str(dashboard.get("username") or "astrbot")
-        except Exception:
-            pass
-        try:
-            providers = default_conf.get("provider", []) or []
-            if isinstance(providers, list):
-                runtime["provider_count"] = len(providers)
-        except Exception:
-            pass
-        try:
-            platforms = default_conf.get("platform", []) or []
-            if isinstance(platforms, list):
-                runtime["platform_count"] = len(platforms)
-        except Exception:
-            pass
-    try:
-        runtime["plugin_count"] = len(list(context.get_all_stars()))
-    except Exception:
-        pass
-    platform_manager = getattr(context, "platform_manager", None)
-    if platform_manager is not None:
-        for attr in ("platform_insts", "platforms"):
-            items = getattr(platform_manager, attr, None)
-            if isinstance(items, dict):
-                runtime["platform_count"] = max(runtime["platform_count"], len(items))
-                break
-    provider_manager = getattr(context, "provider_manager", None)
-    current_provider = getattr(provider_manager, "curr_provider_inst", None)
-    if current_provider is not None:
-        try:
-            meta = current_provider.meta()
-            runtime["current_provider"] = str(getattr(meta, "id", "") or getattr(meta, "type", "") or "")
-            runtime["current_model"] = str(getattr(meta, "model", "") or "")
-        except Exception:
-            pass
-    return runtime
-
-
 
 TASK_MODE_REPORT = "report"
 TASK_MODE_ALERT = "alert"
@@ -614,10 +447,54 @@ class ImgSysInfoPlugin(Star):
         self.auto_tasks: Dict[str, Dict[str, Any]] = {}
         self.last_run: Dict[str, float] = {}
         self._last_history_sample_at = 0.0
+        self._background_tasks: List[asyncio.Task] = []
         self._load_tasks()
         check_chinese_fonts()
-        asyncio.create_task(self._scheduler_loop())
-        asyncio.create_task(self._history_loop())
+
+    async def initialize(self) -> None:
+        """Start the background loops once the plugin is activated.
+
+        AstrBot calls this when the plugin loads and calls terminate() when it
+        is disabled or reloaded, so the loops never outlive the plugin instance.
+        """
+        self._start_background_tasks()
+
+    async def terminate(self) -> None:
+        """Cancel the background loops when the plugin is disabled or reloaded."""
+        tasks = list(self._background_tasks)
+        self._background_tasks.clear()
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        for task in tasks:
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            except Exception as exc:
+                logger.error(f"Sysinfo background task shutdown error: {exc}")
+
+    def _start_background_tasks(self) -> None:
+        if self._background_tasks:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            logger.warning(
+                "No running event loop; the sysinfo scheduler and history sampler were not started."
+            )
+            return
+        for coro in (self._scheduler_loop(), self._history_loop()):
+            task = loop.create_task(coro)
+            self._background_tasks.append(task)
+            task.add_done_callback(self._on_background_task_done)
+
+    def _on_background_task_done(self, task: asyncio.Task) -> None:
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            logger.error(f"Sysinfo background task stopped unexpectedly: {exc}")
 
     def _load_tasks(self):
         try:
@@ -845,6 +722,7 @@ class ImgSysInfoPlugin(Star):
             template,
             render_data,
             options={"width": render_data["canvas_width"], "height": render_data["canvas_height"]},
+            umo=umo,
         )
 
     async def _handle_sysinfo(self, event: AstrMessageEvent, title: str = "", command_params: Optional[Dict[str, Any]] = None):

@@ -128,123 +128,6 @@ def list_disks(parts_cfg: List[str]) -> Tuple[List[Dict], int, int]:
     t_total = sum(d["total_raw"] for d in disks)
     return disks, t_used, t_total
 
-async def net_sample(interfaces: List[str], interval: float = 1.0) -> Tuple[int, int, List[Dict]]:
-    """Sample network IO over an interval."""
-    try:
-        pernic1 = psutil.net_io_counters(pernic=True)
-        await asyncio.sleep(interval)
-        pernic2 = psutil.net_io_counters(pernic=True)
-        
-        names = interfaces or [n for n in pernic2.keys() if n != "lo"]
-        sent = 0
-        recv = 0
-        items = []
-        
-        for n in names:
-            if n in pernic1 and n in pernic2:
-                up = max(0, pernic2[n].bytes_sent - pernic1[n].bytes_sent) / interval
-                down = max(0, pernic2[n].bytes_recv - pernic1[n].bytes_recv) / interval
-                sent += up
-                recv += down
-                items.append({"name": n, "up": up, "down": down})
-        return sent, recv, items
-    except Exception as e:
-        logger.error(f"Network sampling failed: {e}")
-        return 0, 0, []
-
-def get_top_processes(n: int, sort_key: str = "memory") -> List[Dict]:
-    """Get top N processes sorted by memory or cpu."""
-    def rss_fallback(pid):
-        try:
-            if os.name != "nt":
-                path = f"/proc/{pid}/status"
-                if os.path.exists(path):
-                    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                        for line in f:
-                            if line.startswith("VmRSS:"):
-                                parts = line.split()
-                                if len(parts) >= 2:
-                                    return int(float(parts[1]) * 1024)
-        except Exception: pass
-        return None
-
-    procs = []
-    try:
-        # Initial iteration to grab objects
-        candidates = []
-        for p in psutil.process_iter(attrs=["pid", "name", "username", "cmdline", "cpu_percent"]):
-            candidates.append(p)
-            
-        # If sorting by CPU, we need a second sample or rely on the first one if it's been running
-        # psutil.cpu_percent() on a process needs an interval or a previous call.
-        # The first call returns 0.0.
-        # Let's do a quick sleep-and-sample if we really want accuracy, but that blocks.
-        # Ideally, we should use the one-shot if available or just accept 0 for first run.
-        # However, in main.py logic, it did a pre-heat. We'll skip pre-heat here to keep it simple 
-        # or assume caller handles pre-heat if they want strict accuracy.
-        # But wait, main.py did: p.cpu_percent() (init) -> sleep -> p.cpu_percent() (val).
-        # We can replicate that if we make this async or split it.
-        # For now, let's just do the single pass and use whatever psutil gives, 
-        # assuming the caller might have initialized psutil context or we accept 0 for new procs.
-        # Actually, let's just implement the logic:
-        
-        for p in candidates:
-            try:
-                # If we want accurate CPU, we need to wait. But we can't wait per process.
-                # The best way in a synchronous function without delay is to use the cached value 
-                # or accept that the first call is 0.
-                # However, since this function is called after a 1s sleep in main logic usually,
-                # we can try to call cpu_percent(interval=None) again if it was called before.
-                
-                # To make this robust:
-                cpu = 0
-                try:
-                    # This returns 0.0 immediately if it's the first call.
-                    cpu = p.cpu_percent(interval=None)
-                except: pass
-
-                pid = p.info.get("pid")
-                name = p.info.get("name")
-                if not name:
-                    cmd = p.info.get("cmdline") or []
-                    if isinstance(cmd, list) and len(cmd) > 0:
-                        name = os.path.basename(cmd[0])
-                    else:
-                        name = f"pid:{pid}"
-                
-                mem = None
-                try:
-                    mem = p.memory_info().rss
-                except Exception:
-                    mem = rss_fallback(pid)
-                
-                if mem is None: continue
-                
-                percent = 0
-                try:
-                    percent = int(p.memory_percent())
-                except Exception: percent = 0
-
-                procs.append({
-                    "pid": pid,
-                    "name": name,
-                    "username": p.info.get("username") or "N/A",
-                    "mem": mem,
-                    "mem_h": fmt_bytes(mem),
-                    "mem_percent": percent,
-                    "cpu": cpu
-                })
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-                continue
-    except Exception as e:
-        logger.error(f"Error getting processes: {e}")
-    
-    if sort_key == "cpu":
-        procs.sort(key=lambda x: x["cpu"], reverse=True)
-    else:
-        procs.sort(key=lambda x: x["mem"], reverse=True)
-    return procs[:max(1, n)]
-
 def _safe_float(value: Any, default: float = 0.0) -> float:
     try:
         return float(value)
@@ -556,7 +439,11 @@ async def collect_system_info(
     procs_list = []
     if show_top_processes:
         try:
-            for p in psutil.process_iter(['pid', 'name', 'username', 'cmdline']):
+            # "cmdline" is deliberately not requested here: psutil reads
+            # /proc/<pid>/cmdline for every process, which is by far the most
+            # expensive attribute. It is fetched lazily for the handful of
+            # processes that actually make it onto the dashboard.
+            for p in psutil.process_iter(['pid', 'name', 'username']):
                 try:
                     p.cpu_percent() # Init call
                     procs_list.append(p)
@@ -685,10 +572,26 @@ async def collect_system_info(
             battery_info = _read_battery_info()
         if show_temperature:
             temperature_info = _read_temperature_info()
+        # nvidia-smi and docker ps are external processes with a multi-second
+        # timeout, and they run inside the event loop. Offload them to worker
+        # threads and probe them concurrently so a slow docker daemon cannot
+        # stall the whole bot.
+        probes = {}
         if show_gpu:
-            gpu_info = _read_gpu_info()
+            probes["gpu"] = asyncio.to_thread(_read_gpu_info)
         if show_containers:
-            container_info = _read_container_info()
+            probes["containers"] = asyncio.to_thread(_read_container_info)
+        if probes:
+            try:
+                results = await asyncio.gather(*probes.values())
+            except Exception as exc:
+                logger.error(f"Deep host probe failed: {exc}")
+                results = []
+            for (key, _), value in zip(probes.items(), results):
+                if key == "gpu":
+                    gpu_info = value
+                elif key == "containers":
+                    container_info = value
     data["battery"] = battery_info
     data["temperature"] = temperature_info
     data["gpu"] = gpu_info
@@ -707,31 +610,37 @@ async def collect_system_info(
         for p in procs_list:
             try:
                 cpu = p.cpu_percent()
-                mem_info = p.memory_info()
-                mem_rss = mem_info.rss
-                
-                name = p.info.get('name')
-                if not name:
-                    cmd = p.info.get('cmdline')
-                    if cmd: name = os.path.basename(cmd[0])
-                    else: name = f"pid:{p.pid}"
+                mem_rss = p.memory_info().rss
 
                 processed_procs.append({
                     "pid": p.pid,
-                    "name": name,
+                    "name": p.info.get('name') or "",
                     "username": p.info.get('username') or "N/A",
                     "mem": mem_rss,
                     "mem_h": fmt_bytes(mem_rss),
-                    "cpu": cpu
+                    "cpu": cpu,
+                    "_proc": p,
                 })
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 pass
-        
+
         if process_sort_key == "cpu":
             processed_procs.sort(key=lambda x: (x["cpu"], x["mem"]), reverse=True)
         else:
             processed_procs.sort(key=lambda x: (x["mem"], x["cpu"]), reverse=True)
-        
-        data["top_procs"] = processed_procs[:top_n]
+
+        selected = processed_procs[:top_n]
+        for row in selected:
+            proc = row.pop("_proc", None)
+            if row["name"] or proc is None:
+                continue
+            # Only the unnamed survivors need their command line resolved.
+            try:
+                cmd = proc.cmdline()
+                row["name"] = os.path.basename(cmd[0]) if cmd else f"pid:{row['pid']}"
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, OSError):
+                row["name"] = f"pid:{row['pid']}"
+
+        data["top_procs"] = selected
 
     return data
