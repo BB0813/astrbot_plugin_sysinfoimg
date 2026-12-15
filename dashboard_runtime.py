@@ -1333,100 +1333,12 @@ def with_ratio(rows: List[Dict[str, Any]], key: str = 'raw') -> List[Dict[str, A
 
 
 
-def estimate_logical_height(
-    summary_cards: List[Any],
-    system_metric_cards: List[Any],
-    info_rows: List[Any],
-    disk_rows: List[Any],
-    bottom_rows: int,
-    token_top: List[Any],
-    ranking_rows: int,
-    history_cards: int,
-    has_history_panel: bool,
-    has_message_chart: bool,
-    has_token_chart: bool,
-) -> int:
-    """Estimate the logical height of the rendered dashboard.
-
-    The renderer captures at least the viewport size, so this estimate is what
-    decides how tall the exported image ends up. The previous estimate was a
-    hand-tuned constant that was roughly 500 px short of the real layout, so
-    the exported image was cut off at the bottom.
-
-    The block heights below mirror the metrics in templates/apple_class.html.
-    They were measured against a headless browser and are accurate to within
-    about 20 px, which is below one device pixel at the default scale. Keep
-    them in step with the stylesheet.
-    """
-    gap = 20
-    hero = 135
-    section_head = 41
-    footer = 18
-    panel_head = 42
-    panel_padding = 38  # 18 top + 20 bottom
-    empty_state = 92
-    row_gap = 8
-    grid_gap = 14
-
-    def grid_height(count: int, per_row: int, card_height: int) -> int:
-        if count <= 0:
-            return 0
-        rows = (count + per_row - 1) // per_row
-        return rows * card_height + (rows - 1) * grid_gap
-
-    def list_panel_height(count: int, row_height: int) -> int:
-        if count <= 0:
-            return panel_padding + panel_head + 14 + empty_state
-        return panel_padding + panel_head + 14 + count * row_height + (count - 1) * row_gap
-
-    summary_height = grid_height(len(summary_cards), 4, 110)
-    system_height = grid_height(len(system_metric_cards), 4, 124)
-
-    chart_panel = 264 if has_message_chart else 186
-    ranking_panel = list_panel_height(ranking_rows, 51)
-    messages_height = max(chart_panel, ranking_panel)
-
-    token_trend_height = 262 if has_token_chart else 186
-    token_top_height = list_panel_height(len(token_top), 39)
-
-    history_height = 0
-    if has_history_panel:
-        if history_cards:
-            rows = (history_cards + 1) // 2
-            history_height = panel_padding + 14 + rows * 233 + (rows - 1) * grid_gap
-        else:
-            history_height = panel_padding + 14 + empty_state
-
-    info_height = list_panel_height(len(info_rows), 34)
-    disk_height = list_panel_height(len(disk_rows), 74)
-    bottom_height = list_panel_height(bottom_rows, 63)
-    details_height = max(info_height, disk_height, bottom_height)
-
-    blocks = [
-        hero,
-        summary_height,
-        section_head,
-        messages_height,
-        section_head,
-        token_trend_height,
-        token_top_height,
-        section_head,
-        system_height,
-    ]
-    if has_history_panel:
-        blocks += [section_head, history_height]
-    blocks += [details_height, footer]
-
-    return sum(blocks) + gap * (len(blocks) - 1)
-
-
 PROFILE_PRESETS: Dict[str, Dict[str, Any]] = {
     # A profile is a named bundle of settings applied on top of the user's
     # configuration. It exists so a chat-friendly or a detail-heavy view is
     # one switch away instead of a dozen individual tweaks.
     "default": {},
     "chat": {
-        "width": 900,
         "render_scale": 2,
         "top_n": 5,
         "show_system_history_panel": False,
@@ -1443,7 +1355,6 @@ PROFILE_PRESETS: Dict[str, Dict[str, Any]] = {
         "density": "normal",
     },
     "lightweight": {
-        "width": 900,
         "render_scale": 2,
         "top_n": 3,
         "show_system_history_panel": False,
@@ -1457,7 +1368,7 @@ LAYOUT_PRESETS: Dict[str, Dict[str, Any]] = {
     # Layouts control how the sections are arranged and which of them are
     # shown at all.
     "vertical": {},
-    "horizontal": {"columns": 2, "width": 1280},
+    "horizontal": {"width": 1280},
     "compact": {"density": "compact"},
     "system_only": {"show_astrbot_stats": False},
     "astrbot_only": {"show_system_metrics": False},
@@ -1465,16 +1376,20 @@ LAYOUT_PRESETS: Dict[str, Dict[str, Any]] = {
 
 DENSITY_VALUES = ("normal", "compact")
 
-# Settings a profile or layout may set, but never over an explicit user choice.
-_PRESET_OVERRIDABLE = (
-    "width",
-    "height",
-    "render_scale",
-    "top_n",
-    "show_system_history_panel",
-    "show_token_top",
-    "density",
-)
+# The schema defaults for the settings a profile or layout may set. A preset
+# only fills a setting in when the user left it at the default, so choosing a
+# profile never silently overrides something that was configured on purpose.
+_PRESET_DEFAULTS: Dict[str, Any] = {
+    "width": 960,
+    "height": 1760,
+    "render_scale": 3,
+    "top_n": 10,
+    "show_system_history_panel": True,
+    "show_token_top": True,
+    "density": "normal",
+    "show_astrbot_stats": True,
+    "show_system_metrics": True,
+}
 
 
 def resolve_presentation(cfg: Dict[str, Any]) -> Dict[str, Any]:
@@ -1492,32 +1407,199 @@ def resolve_presentation(cfg: Dict[str, Any]) -> Dict[str, Any]:
     if layout not in LAYOUT_PRESETS:
         layout = "vertical"
 
-    # The presets only fill in what the user did not choose explicitly.
-    user_keys = {key for key, value in effective.items() if value not in (None, "")}
+    # A preset only fills in a setting the user left at its default.
     for source in (PROFILE_PRESETS[profile], LAYOUT_PRESETS[layout]):
         for key, value in source.items():
-            if key in _PRESET_OVERRIDABLE and key in user_keys:
-                continue
-            effective.setdefault(key, value)
+            current = effective.get(key)
+            if current in (None, "") or current == _PRESET_DEFAULTS.get(key, object()):
+                effective[key] = value
 
     density = str(effective.get("density", "normal") or "normal")
     if density not in DENSITY_VALUES:
         density = "normal"
-
-    columns = int(effective.get("columns", 1) or 1)
-    if columns not in (1, 2):
-        columns = 1
 
     return {
         "cfg": effective,
         "profile": profile,
         "layout": layout,
         "density": density,
-        "columns": columns,
         "show_astrbot_stats": bool(effective.get("show_astrbot_stats", True)),
         "show_system_metrics": bool(effective.get("show_system_metrics", True)),
         "show_token_top": bool(effective.get("show_token_top", True)),
     }
+
+
+DENSITY_LAYOUT: Dict[str, Dict[str, int]] = {
+    # The block heights mirror the metrics in templates/apple_class.html.
+    # They were measured against a headless browser for each density.
+    "normal": {
+        "gap": 20,
+        "grid_gap": 14,
+        "row_gap": 8,
+        "panel_padding": 38,
+        "panel_head": 42,
+        "panel_gap": 14,
+        "empty_panel": 186,
+        "token_panel": 262,
+        "stat_card": 110,
+        "system_card": 124,
+        "rank_row": 51,
+        "info_row": 34,
+        "disk_row": 75,
+        "bottom_row": 63,
+        "token_row": 39,
+        "history_card": 232,
+        "hero": 135,
+    },
+    "compact": {
+        "gap": 13,
+        "grid_gap": 10,
+        "row_gap": 6,
+        "panel_padding": 30,
+        "panel_head": 42,
+        "panel_gap": 10,
+        "empty_panel": 172,
+        "token_panel": 214,
+        "stat_card": 97,
+        "system_card": 109,
+        "rank_row": 45,
+        "info_row": 30,
+        "disk_row": 67,
+        "bottom_row": 57,
+        "token_row": 35,
+        "history_card": 238,
+        "hero": 123,
+    },
+}
+
+SECTION_HEAD_HEIGHT = 41
+
+
+def estimate_logical_height(
+    page_width: int,
+    density: str,
+    summary_cards: List[Any],
+    system_metric_cards: List[Any],
+    info_rows: List[Any],
+    disk_rows: List[Any],
+    bottom_rows: int,
+    token_top: List[Any],
+    ranking_rows: int,
+    history_cards: int,
+    has_history_panel: bool,
+    has_message_chart: bool,
+    has_token_chart: bool,
+    show_astrbot_stats: bool = True,
+    show_system_metrics: bool = True,
+    show_token_top: bool = True,
+) -> int:
+    """Estimate the logical height of the rendered dashboard.
+
+    The renderer captures at least the viewport size, so this estimate is what
+    decides how tall the exported image ends up. The previous estimate was a
+    hand-tuned constant that was roughly 500 px short of the real layout, so
+    the exported image was cut off at the bottom.
+
+    The constants mirror the metrics in templates/apple_class.html and were
+    measured against a headless browser. They are accurate to within about
+    20 px, which is below one device pixel at the default render scale. Keep
+    them in step with the stylesheet.
+    """
+    metrics = DENSITY_LAYOUT.get(density, DENSITY_LAYOUT["normal"])
+    gap = metrics["gap"]
+    grid_gap = metrics["grid_gap"]
+    row_gap = metrics["row_gap"]
+    panel_padding = metrics["panel_padding"]
+    panel_head = metrics["panel_head"]
+    panel_gap = metrics["panel_gap"]
+
+    def grid_height(count: int, per_row: int, card_height: int) -> int:
+        if count <= 0:
+            return 0
+        rows = (count + per_row - 1) // per_row
+        return rows * card_height + (rows - 1) * grid_gap
+
+    def list_panel_height(count: int, row_height: int) -> int:
+        if count <= 0:
+            return metrics["empty_panel"]
+        return (
+            panel_padding
+            + panel_head
+            + panel_gap
+            + count * row_height
+            + (count - 1) * row_gap
+        )
+
+    def chart_panel_height() -> int:
+        """Height of the message chart panel for the current page width."""
+        # The chart is an SVG that scales with the width of its panel.
+        column = (page_width - 11 * grid_gap) / 12
+        span = 8 * column + 7 * grid_gap
+        content = span - 40
+        svg_height = 176 * content / 620
+        return panel_padding + panel_head + panel_gap + svg_height
+
+    summary_height = grid_height(len(summary_cards), 4, metrics["stat_card"])
+    system_height = grid_height(len(system_metric_cards), 4, metrics["system_card"])
+
+    # Without data the chart panel shows the empty state, which is shorter
+    # than the chart itself.
+    chart_height = chart_panel_height() if has_message_chart else metrics["empty_panel"]
+    messages_height = max(chart_height, list_panel_height(ranking_rows, metrics["rank_row"]))
+    token_trend_height = metrics["token_panel"] if has_token_chart else metrics["empty_panel"]
+    token_top_height = list_panel_height(len(token_top), metrics["token_row"])
+
+    history_height = 0
+    if has_history_panel:
+        if history_cards:
+            rows = (history_cards + 1) // 2
+            # The sparkline in a history card scales with the card width, so
+            # the card grows on a wider page.
+            card_width = (page_width - grid_gap) / 2
+            sparkline_height = 78 * (card_width - 26) / 260
+            card_height = metrics["history_card"] - 134 + sparkline_height
+            history_height = (
+                panel_padding
+                + panel_gap
+                + rows * card_height
+                + (rows - 1) * grid_gap
+            )
+        else:
+            history_height = panel_padding + panel_gap + metrics["empty_panel"]
+
+    info_height = list_panel_height(len(info_rows), metrics["info_row"])
+    disk_height = list_panel_height(len(disk_rows), metrics["disk_row"])
+    bottom_height = list_panel_height(bottom_rows, metrics["bottom_row"])
+    details_height = max(info_height, disk_height, bottom_height)
+
+    # The AstrBot sections and the system sections are rendered as two
+    # stacked columns.
+    astrbot_blocks: List[int] = []
+    if show_astrbot_stats:
+        astrbot_blocks.append(summary_height)
+        astrbot_blocks += [
+            SECTION_HEAD_HEIGHT,
+            messages_height,
+            SECTION_HEAD_HEIGHT,
+            token_trend_height,
+        ]
+        if show_token_top:
+            astrbot_blocks.append(token_top_height)
+    system_blocks: List[int] = []
+    if show_system_metrics:
+        system_blocks = [SECTION_HEAD_HEIGHT, system_height]
+        if has_history_panel:
+            system_blocks += [SECTION_HEAD_HEIGHT, history_height]
+        system_blocks.append(details_height)
+
+    def column_height(blocks: List[int]) -> int:
+        if not blocks:
+            return 0
+        return sum(blocks) + gap * (len(blocks) - 1)
+
+    # hero, one gap, the two columns with a gap between them, one gap, footer
+    body_height = column_height(astrbot_blocks) + gap + column_height(system_blocks)
+    return int(metrics["hero"] + gap + body_height + gap + 18)
 
 
 async def build_dashboard_render_data(
@@ -1964,6 +2046,8 @@ async def build_dashboard_render_data(
 
     bottom_row_count = len(bottom_panel.get('rows', [])) if bottom_panel else 0
     logical_height = max(requested_height, estimate_logical_height(
+        page_width=logical_width,
+        density=presentation['density'],
         summary_cards=summary_cards,
         system_metric_cards=system_metric_cards,
         info_rows=info_rows,
@@ -1975,6 +2059,9 @@ async def build_dashboard_render_data(
         has_history_panel=bool(system_history_panel),
         has_message_chart=bool((stats.get('message_chart') or {}).get('has_data')),
         has_token_chart=bool(token_chart_bars and token_chart_bars[0].get('has_data')),
+        show_astrbot_stats=show_astrbot_stats,
+        show_system_metrics=show_system_metrics,
+        show_token_top=show_token_top,
     ))
 
     footer_position = str(cfg.get('footer_position', 'left_bottom'))
@@ -1998,6 +2085,14 @@ async def build_dashboard_render_data(
         'background_fit_css': background_fit_css,
         'footer_text': texts['powered'],
         'footer_class': footer_class,
+        'profile': presentation['profile'],
+        'layout': presentation['layout'],
+        'density': presentation['density'],
+        'layout_class': f"layout-{presentation['layout']}",
+        'density_class': f"density-{presentation['density']}",
+        'show_astrbot_stats': show_astrbot_stats,
+        'show_system_metrics': show_system_metrics,
+        'show_token_top': show_token_top,
         'summary_cards': summary_cards,
         'system_metric_cards': system_metric_cards,
         'system_history_panel': system_history_panel,

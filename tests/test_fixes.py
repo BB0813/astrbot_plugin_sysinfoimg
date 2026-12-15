@@ -301,3 +301,86 @@ class TestRuntimeStateLocation(unittest.TestCase):
             content = fh.read()
         for pattern in ("system_history.json", "auto_tasks.json", "data/"):
             self.assertIn(pattern, content)
+
+
+class TestProfilesAndLayouts(unittest.TestCase):
+    """The profile and layout presets."""
+
+    def _resolve(self, **overrides):
+        import dashboard_runtime
+        base = {
+            "width": 960,
+            "height": 1760,
+            "render_scale": 3,
+            "top_n": 10,
+            "show_system_history_panel": True,
+            "locale": "zh",
+        }
+        base.update(overrides)
+        return dashboard_runtime.resolve_presentation(base)
+
+    def test_default_profile_changes_nothing(self):
+        result = self._resolve()
+        self.assertEqual(result["profile"], "default")
+        self.assertEqual(result["density"], "normal")
+        self.assertEqual(result["cfg"]["width"], 960)
+
+    def test_chat_profile_is_compact_and_light(self):
+        result = self._resolve(profile="chat")
+        self.assertEqual(result["density"], "compact")
+        self.assertEqual(result["cfg"]["render_scale"], 2)
+        self.assertEqual(result["cfg"]["top_n"], 5)
+        self.assertFalse(result["show_token_top"])
+        self.assertFalse(result["cfg"]["show_system_history_panel"])
+
+    def test_lightweight_profile_hides_the_astrbot_stats(self):
+        result = self._resolve(profile="lightweight")
+        self.assertFalse(result["show_astrbot_stats"])
+        self.assertTrue(result["show_system_metrics"])
+
+    def test_system_only_and_astrbot_only_layouts(self):
+        self.assertFalse(self._resolve(layout="system_only")["show_astrbot_stats"])
+        self.assertFalse(self._resolve(layout="astrbot_only")["show_system_metrics"])
+
+    def test_horizontal_layout_widens_the_page(self):
+        result = self._resolve(layout="horizontal")
+        self.assertEqual(result["cfg"]["width"], 1280)
+
+    def test_an_explicit_setting_wins_over_the_preset(self):
+        result = self._resolve(profile="chat", width=1200)
+        self.assertEqual(result["cfg"]["width"], 1200)
+
+    def test_an_unknown_profile_falls_back_to_default(self):
+        result = self._resolve(profile="does-not-exist")
+        self.assertEqual(result["profile"], "default")
+        self.assertEqual(result["cfg"]["width"], 960)
+
+    def test_scene_argument_splits_into_a_title_or_a_preset(self):
+        split = main.ImgSysInfoPlugin._split_scene_argument
+        self.assertEqual(split("chat"), ("", {"profile": "chat"}))
+        self.assertEqual(split("system_only"), ("", {"layout": "system_only"}))
+        self.assertEqual(split("我的标题"), ("我的标题", None))
+        self.assertEqual(split(""), ("", None))
+
+    def test_height_estimate_tracks_the_layout(self):
+        import dashboard_runtime
+        common = dict(
+            page_width=960,
+            density="normal",
+            summary_cards=[1] * 4,
+            system_metric_cards=[1] * 7,
+            info_rows=[1] * 10,
+            disk_rows=[1] * 4,
+            bottom_rows=5,
+            token_top=[],
+            ranking_rows=0,
+            history_cards=4,
+            has_history_panel=True,
+            has_message_chart=False,
+            has_token_chart=False,
+        )
+        full = dashboard_runtime.estimate_logical_height(**common)
+        without_system = dashboard_runtime.estimate_logical_height(
+            **{**common, "show_system_metrics": False}
+        )
+        self.assertLess(without_system, full)

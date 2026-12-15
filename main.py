@@ -54,6 +54,8 @@ except ImportError:
     )
 
 build_dashboard_render_data = dashboard_runtime_module.build_dashboard_render_data
+PROFILE_PRESETS = getattr(dashboard_runtime_module, "PROFILE_PRESETS", {}) or {}
+LAYOUT_PRESETS = getattr(dashboard_runtime_module, "LAYOUT_PRESETS", {}) or {}
 collect_astrbot_dashboard_stats = dashboard_runtime_module.collect_astrbot_dashboard_stats
 build_stats_diagnostics_payload = getattr(
     dashboard_runtime_module,
@@ -750,7 +752,10 @@ class ImgSysInfoPlugin(Star):
 
     @filter.command("sysinfo")
     async def sysinfo(self, event: AstrMessageEvent, title: str = ""):
-        async for result in self._handle_sysinfo(event, title):
+        # A profile or layout name selects that preset; anything else is a
+        # title for the image.
+        title, command_params = self._split_scene_argument(title)
+        async for result in self._handle_sysinfo(event, title, command_params=command_params):
             yield result
 
     @filter.regex(r"^[/!！\.]?(?:系统状态|系统状态面板)(?:\s+(.*))?$")
@@ -774,6 +779,23 @@ class ImgSysInfoPlugin(Star):
         hours = match.group(1) if match and match.group(1) else ""
         async for result in self._handle_sysinfo_history(event, hours):
             yield result
+
+    @staticmethod
+    def _split_scene_argument(argument: str) -> tuple:
+        """Split an argument into a title and the preset it selects.
+
+        "/sysinfo chat" renders the chat profile, "/sysinfo my title" renders
+        the dashboard with that title.
+        """
+        text = str(argument or "").strip()
+        if not text:
+            return "", None
+        key = text.lower()
+        if key in PROFILE_PRESETS:
+            return "", {"profile": key}
+        if key in LAYOUT_PRESETS:
+            return "", {"layout": key}
+        return text, None
 
     async def _handle_sysinfo_history(self, event: AstrMessageEvent, hours: str = ""):
         locale = str(self._get_cfg(event).get("locale", "zh"))

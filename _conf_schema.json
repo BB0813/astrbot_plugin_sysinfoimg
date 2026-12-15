@@ -4,6 +4,29 @@
     "type": "string",
     "default": "系统状态"
   },
+  "profile": {
+    "description": "预设档位：default 完整、chat 聊天友好、personal 详细、lightweight 精简",
+    "type": "string",
+    "options": [
+      "default",
+      "chat",
+      "personal",
+      "lightweight"
+    ],
+    "default": "default"
+  },
+  "layout": {
+    "description": "布局预设：vertical 竖版、horizontal 横版、compact 紧凑、system_only 仅系统、astrbot_only 仅 AstrBot",
+    "type": "string",
+    "options": [
+      "vertical",
+      "horizontal",
+      "compact",
+      "system_only",
+      "astrbot_only"
+    ],
+    "default": "vertical"
+  },
   "background_mode": {
     "description": "背景类型",
     "type": "string",

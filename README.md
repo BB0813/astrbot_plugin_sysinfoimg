@@ -54,6 +54,8 @@ This plugin renders a portrait dashboard image for chat sharing and focuses on t
 | `height` | `1760` | 逻辑布局高度下限，内容超出时自动增高 | Minimum logical layout height; grows when the content needs more room |
 | `render_scale` | `3` | 高清渲染倍数 | High-resolution render scale |
 | `locale` | `zh` | 界面语言，同时作用于图片与指令回复 | Interface language, applied to both the image and the command replies |
+| `profile` | `default` | 预设档位：`default` / `chat` / `personal` / `lightweight` | Preset profile |
+| `layout` | `vertical` | 布局预设：`vertical` / `horizontal` / `compact` / `system_only` / `astrbot_only` | Layout preset |
 | `background_mode` | `none` | 背景模式：`none` / `url` / `file` | Background mode: `none` / `url` / `file` |
 | `show_cpu` | `true` | 显示 CPU 卡片 | Show CPU card |
 | `show_memory` | `true` | 显示内存卡片 | Show memory card |
@@ -75,6 +77,29 @@ This plugin renders a portrait dashboard image for chat sharing and focuses on t
 | `show_container_card` | `true` | 显示容器卡片 | Show the container card |
 | `alert_battery_percent` | `0` | 电池放电阈值，`0` 为关闭 | Battery threshold while discharging; `0` disables the alert |
 | `alert_container_stopped` | `0` | 停止容器数量阈值，`0` 为关闭 | Stopped container count threshold; `0` disables the alert |
+
+## 档位与布局 / Profiles and Layouts
+
+`profile` 提供一组开箱即用的预设，`layout` 控制版块如何排列。两者只有在对应选项保持默认值时才会生效，因此手动改过的设置不会被覆盖。  
+`profile` provides ready-made bundles of settings and `layout` controls how the sections are arranged. Both only apply while the matching option is still at its default, so a setting you changed by hand is never overridden.
+
+| 档位 Profile | 说明 | Description |
+| --- | --- | --- |
+| `default` | 完整看板 | The full dashboard |
+| `chat` | 聊天友好：紧凑排版、2 倍渲染、隐藏历史趋势与 Token Top | Chat friendly: compact layout, 2x render, no history trend or token top |
+| `personal` | 详细看板：更宽、更多进程与 Token Top | Detailed view: wider, more processes and the token top list |
+| `lightweight` | 精简看板：只保留系统状态 | Minimal view: the system status only |
+
+| 布局 Layout | 说明 | Description |
+| --- | --- | --- |
+| `vertical` | 竖版，默认 | Portrait, the default |
+| `horizontal` | 横版，更宽的画布 | Landscape, a wider canvas |
+| `compact` | 紧凑排版 | Compact spacing |
+| `system_only` | 仅系统状态 | System status only |
+| `astrbot_only` | 仅 AstrBot 统计 | AstrBot statistics only |
+
+也可以直接在指令里切换档位或布局，例如 `/sysinfo chat`、`/sysinfo horizontal`；其余参数仍然会作为图片标题。  
+A profile or layout can also be picked straight from the command: `/sysinfo chat`, `/sysinfo horizontal`. Any other argument is still used as the image title.
 
 ## 告警 / Alerts
 

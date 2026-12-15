@@ -59,6 +59,34 @@
             gap: var(--gap-section);
         }
 
+        .columns {
+            display: flex;
+            flex-direction: column;
+            gap: var(--gap-section);
+        }
+
+        .column {
+            display: flex;
+            flex-direction: column;
+            gap: var(--gap-section);
+            min-width: 0;
+        }
+
+        /* The compact density tightens every step of the vertical rhythm. */
+        .page.density-compact { --gap-section: 13px; --gap-block: 10px; }
+        .page.density-compact .panel { padding: 14px 15px 16px; }
+        .page.density-compact .metric-card { padding: 12px 13px 13px; gap: 7px; }
+        .page.density-compact .metric-value { font-size: 22px; }
+        .page.density-compact .hero { padding: 16px 20px; }
+        .page.density-compact h1 { font-size: 26px; }
+        .page.density-compact .rank-list,
+        .page.density-compact .meta-list,
+        .page.density-compact .token-list { gap: 6px; }
+        .page.density-compact .rank-row { padding: 8px 10px; gap: 5px; }
+        .page.density-compact .meta-row { padding: 6px 9px; }
+        .page.density-compact .token-bars { height: 132px; }
+        .page.density-compact .empty-state { min-height: 68px; }
+
         /* ---------- Surfaces ---------- */
 
         .panel,
@@ -329,8 +357,12 @@
         .rank-name {
             font-size: 13.5px;
             font-weight: 700;
-            word-break: break-word;
             min-width: 0;
+            /* Rows stay on one line so every list has the same rhythm and the
+               exported image height does not depend on the panel width. */
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .rank-value {
@@ -353,7 +385,15 @@
         }
 
         .meta-label { color: var(--text-muted); font-size: 12.5px; white-space: nowrap; }
-        .meta-value { font-size: 13px; font-weight: 700; text-align: right; word-break: break-word; }
+        .meta-value {
+            font-size: 13px;
+            font-weight: 700;
+            text-align: right;
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
 
         /* ---------- History ---------- */
 
@@ -442,7 +482,7 @@
 </head>
 <body>
     <div class="page-stage">
-        <main class="page">
+        <main class="page {{ layout_class }} {{ density_class }}">
             <section class="panel hero">
                 <div>
                     <div class="eyebrow">{{ layout_hint }}</div>
@@ -452,313 +492,327 @@
                 {% if show_time_badge %}<div class="hero-time">{{ timestamp_text }}</div>{% endif %}
             </section>
 
-            <section class="stat-grid">
-                {% for card in summary_cards %}
-                <article class="metric-card" {% if card.progress_color %}style="--progress-color: {{ card.progress_color }};"{% endif %}>
-                    <div class="metric-label">{{ card.label }}</div>
-                    <div class="metric-value">{{ card.value }}</div>
-                    <div class="top-note">{{ card.note }}</div>
-                    {% if card.progress is defined and card.progress is not none %}
-                    <div class="progress"><div class="progress-fill" style="width: {{ card.progress }}%; --progress-color: {{ card.progress_color or accent_color }};"></div></div>
-                    {% endif %}
-                </article>
-                {% endfor %}
-            </section>
-
-            <div class="section-head">
-                <div class="section-bar"></div>
-                <div>
-                    <div class="section-kicker">{{ message_overview }}</div>
-                    <h2 class="section-title">{{ message_trend }}</h2>
-                </div>
-            </div>
-
-            <section class="grid">
-                <article class="panel span-8">
-                    <div class="panel-head">
-                        <div>
-                            <div class="panel-title">{{ message_trend }}</div>
-                            <div class="panel-sub">{{ messages_24h }}</div>
-                        </div>
-                        <div class="panel-total">{{ message_total }}</div>
-                    </div>
-                    {% if message_chart.has_data %}
-                    <div class="chart-wrap">
-                        <svg class="line-chart" viewBox="0 0 {{ message_chart.width }} {{ message_chart.height }}" preserveAspectRatio="none">
-                            <line class="chart-grid-line" x1="{{ message_chart.plot_left }}" y1="14" x2="{{ message_chart.plot_right }}" y2="14"></line>
-                            <line class="chart-grid-line" x1="{{ message_chart.plot_left }}" y1="{{ message_chart.baseline_y }}" x2="{{ message_chart.plot_right }}" y2="{{ message_chart.baseline_y }}"></line>
-                            {% if message_chart.area_points %}<polygon points="{{ message_chart.area_points }}" fill="url(#msgArea)"></polygon>{% endif %}
-                            {% if message_chart.points %}<polyline class="chart-line" points="{{ message_chart.points }}"></polyline>{% endif %}
-                            {% for point in message_chart.points_data %}<circle class="chart-point" cx="{{ point.x }}" cy="{{ point.y }}" r="2.6"></circle>{% endfor %}
-                            {% for tick in message_chart.tick_data %}<text class="chart-axis-label" x="{{ tick.x }}" y="{{ message_chart.height - 8 }}" text-anchor="middle">{{ tick.label }}</text>{% endfor %}
-                            <defs>
-                                <linearGradient id="msgArea" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="0%" stop-color="{{ accent_color }}" stop-opacity="0.34"></stop>
-                                    <stop offset="100%" stop-color="{{ accent_color }}" stop-opacity="0"></stop>
-                                </linearGradient>
-                            </defs>
-                        </svg>
-                    </div>
-                    {% else %}
-                    <div class="empty-state">
-                        <div class="empty-glyph">—</div>
-                        <div>{{ no_data }}</div>
-                    </div>
-                    {% endif %}
-                </article>
-
-                <article class="panel span-4">
-                    <div class="panel-head">
-                        <div>
-                            <div class="panel-title">{{ platform_ranking }}</div>
-                            <div class="panel-sub">{{ message_overview }}</div>
-                        </div>
-                    </div>
-                    {% if platform_ranking_rows %}
-                    <div class="rank-list">
-                        {% for row in platform_ranking_rows %}
-                        <div class="rank-row">
-                            <div class="rank-top">
-                                <div class="rank-name">{{ row.name }}</div>
-                                <div class="rank-value">{{ row.value }}</div>
-                            </div>
-                            <div class="progress"><div class="progress-fill" style="width: {{ row.ratio }}%; --progress-color: {{ row.progress_color or accent_color }};"></div></div>
-                        </div>
+            <div class="columns">
+                <div class="column column-astrbot">
+                    {% if show_astrbot_stats %}
+                    <section class="stat-grid">
+                        {% for card in summary_cards %}
+                        <article class="metric-card" {% if card.progress_color %}style="--progress-color: {{ card.progress_color }};"{% endif %}>
+                            <div class="metric-label">{{ card.label }}</div>
+                            <div class="metric-value">{{ card.value }}</div>
+                            <div class="top-note">{{ card.note }}</div>
+                            {% if card.progress is defined and card.progress is not none %}
+                            <div class="progress"><div class="progress-fill" style="width: {{ card.progress }}%; --progress-color: {{ card.progress_color or accent_color }};"></div></div>
+                            {% endif %}
+                        </article>
                         {% endfor %}
-                    </div>
-                    {% else %}
-                    <div class="empty-state">
-                        <div class="empty-glyph">—</div>
-                        <div>{{ no_data }}</div>
-                    </div>
-                    {% endif %}
-                </article>
-            </section>
+                    </section>
 
-            <div class="section-head">
-                <div class="section-bar"></div>
-                <div>
-                    <div class="section-kicker">{{ model_usage }}</div>
-                    <h2 class="section-title">{{ token_trend }}</h2>
-                </div>
-            </div>
-
-            <section class="panel">
-                <div class="panel-head">
-                    <div>
-                        <div class="panel-title">{{ token_trend }}</div>
-                        <div class="panel-sub">{{ tokens_24h }}</div>
-                    </div>
-                    <div class="panel-total">{{ token_total }}</div>
-                </div>
-                {% if token_chart_bars and token_chart_bars[0].has_data %}
-                <div class="token-bars">
-                    {% for bar in token_chart_bars %}
-                    <div class="token-bar-wrap">
-                        <div class="token-bar-track">
-                            <div class="token-bar" style="height: {{ bar.height }}%; --bar-color: {{ bar.color or accent_color }};"></div>
-                        </div>
-                        <div class="token-label">{{ bar.label }}</div>
-                    </div>
-                    {% endfor %}
-                </div>
-                {% else %}
-                <div class="empty-state">
-                    <div class="empty-glyph">—</div>
-                    <div>{{ no_data }}</div>
-                </div>
-                {% endif %}
-            </section>
-
-            <section class="panel">
-                <div class="panel-head">
-                    <div>
-                        <div class="panel-title">{{ recent_tokens }}</div>
-                        <div class="panel-sub">{{ tokens_24h }}</div>
-                    </div>
-                </div>
-                {% if token_top %}
-                <div class="token-list">
-                    {% for row in token_top %}
-                    <div class="rank-row">
-                        <div class="rank-top">
-                            <div class="rank-name">{{ row.name }}</div>
-                            <div class="rank-value">{{ row.value }}</div>
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
-                {% else %}
-                <div class="empty-state">
-                    <div class="empty-glyph">—</div>
-                    <div>{{ no_data }}</div>
-                </div>
-                {% endif %}
-            </section>
-
-            <div class="section-head">
-                <div class="section-bar"></div>
-                <div>
-                    <div class="section-kicker">{{ system_status }}</div>
-                    <h2 class="section-title">{{ basic_info }}</h2>
-                </div>
-            </div>
-
-            <section class="stat-grid">
-                {% for card in system_metric_cards %}
-                <article class="metric-card" {% if card.progress_color %}style="--progress-color: {{ card.progress_color }};"{% endif %}>
-                    <div class="metric-label">{{ card.label }}</div>
-                    <div class="metric-value">{{ card.value }}</div>
-                    <div class="top-note">{{ card.note }}</div>
-                    {% if card.progress is defined and card.progress is not none %}
-                    <div class="progress"><div class="progress-fill" style="width: {{ card.progress }}%; --progress-color: {{ card.progress_color or accent_color }};"></div></div>
-                    {% endif %}
-                </article>
-                {% endfor %}
-            </section>
-
-            {% if system_history_panel %}
-            <div class="section-head">
-                <div class="section-bar"></div>
-                <div>
-                    <div class="section-kicker">{{ system_history_panel.kicker }}</div>
-                    <h2 class="section-title">{{ system_history_panel.title }}</h2>
-                </div>
-            </div>
-
-            <section class="panel">
-                {% if system_history_panel.cards %}
-                <div class="history-grid">
-                    {% for card in system_history_panel.cards %}
-                    <article class="history-card">
-                        <div class="history-head">
-                            <div class="history-name">{{ card.label }}</div>
-                            <div class="history-value">{{ card.value }}</div>
-                        </div>
-                        {% if card.chart.has_data %}
-                        <svg class="history-chart" viewBox="0 0 {{ card.chart.width }} {{ card.chart.height }}" preserveAspectRatio="none">
-                            {% if card.chart.area_points %}<polygon points="{{ card.chart.area_points }}" fill="url(#histArea{{ loop.index }})" opacity="0.9"></polygon>{% endif %}
-                            {% if card.chart.points %}<polyline class="history-line" style="stroke: {{ card.progress_color or accent_color }};" points="{{ card.chart.points }}"></polyline>{% endif %}
-                            <defs>
-                                <linearGradient id="histArea{{ loop.index }}" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="0%" stop-color="{{ card.progress_color or accent_color }}" stop-opacity="0.20"></stop>
-                                    <stop offset="100%" stop-color="{{ card.progress_color or accent_color }}" stop-opacity="0"></stop>
-                                </linearGradient>
-                            </defs>
-                        </svg>
-                        {% endif %}
-                        <div class="history-caption">
-                            <span>{{ card.note }}</span>
-                            <span>{{ card.window_label }}</span>
-                        </div>
-                        {% if card.footer %}<div class="history-caption"><span>{{ card.footer }}</span></div>{% endif %}
-                    </article>
-                    {% endfor %}
-                </div>
-                {% else %}
-                <div class="empty-state">
-                    <div class="empty-glyph">—</div>
-                    <div>{{ system_history_panel.empty_text }}</div>
-                </div>
-                {% endif %}
-            </section>
-            {% endif %}
-
-            <section class="grid">
-                <article class="panel {{ info_panel_span }}">
-                    <div class="panel-head">
+                    <div class="section-head">
+                        <div class="section-bar"></div>
                         <div>
-                            <div class="panel-title">{{ basic_info }}</div>
-                            <div class="panel-sub">{{ system_status }}</div>
+                            <div class="section-kicker">{{ message_overview }}</div>
+                            <h2 class="section-title">{{ message_trend }}</h2>
                         </div>
                     </div>
-                    {% if info_rows %}
-                    <div class="meta-list">
-                        {% for row in info_rows %}
-                        <div class="meta-row">
-                            <div class="meta-label">{{ row.label }}</div>
-                            <div class="meta-value">{{ row.value }}</div>
-                        </div>
-                        {% endfor %}
-                    </div>
-                    {% else %}
-                    <div class="empty-state">
-                        <div class="empty-glyph">—</div>
-                        <div>{{ no_data }}</div>
-                    </div>
-                    {% endif %}
-                </article>
 
-                {% if show_disk_panel %}
-                <article class="panel {{ disk_panel_span }}">
-                    <div class="panel-head">
-                        <div>
-                            <div class="panel-title">{{ disk_usage }}</div>
-                            <div class="panel-sub">{{ disk }}</div>
-                        </div>
-                    </div>
-                    {% if disk_rows %}
-                    <div class="rank-list">
-                        {% for row in disk_rows %}
-                        {% if row.is_placeholder %}
-                        <div class="rank-row">
-                            <div class="rank-top">
-                                <div class="rank-name">{{ row.name }}</div>
-                                <div class="rank-value">—</div>
+                    <section class="grid">
+                        <article class="panel span-8">
+                            <div class="panel-head">
+                                <div>
+                                    <div class="panel-title">{{ message_trend }}</div>
+                                    <div class="panel-sub">{{ messages_24h }}</div>
+                                </div>
+                                <div class="panel-total">{{ message_total }}</div>
                             </div>
-                            {% if row.note %}<div class="top-note">{{ row.note }}</div>{% endif %}
+                            {% if message_chart.has_data %}
+                            <div class="chart-wrap">
+                                <svg class="line-chart" viewBox="0 0 {{ message_chart.width }} {{ message_chart.height }}" preserveAspectRatio="none">
+                                    <line class="chart-grid-line" x1="{{ message_chart.plot_left }}" y1="14" x2="{{ message_chart.plot_right }}" y2="14"></line>
+                                    <line class="chart-grid-line" x1="{{ message_chart.plot_left }}" y1="{{ message_chart.baseline_y }}" x2="{{ message_chart.plot_right }}" y2="{{ message_chart.baseline_y }}"></line>
+                                    {% if message_chart.area_points %}<polygon points="{{ message_chart.area_points }}" fill="url(#msgArea)"></polygon>{% endif %}
+                                    {% if message_chart.points %}<polyline class="chart-line" points="{{ message_chart.points }}"></polyline>{% endif %}
+                                    {% for point in message_chart.points_data %}<circle class="chart-point" cx="{{ point.x }}" cy="{{ point.y }}" r="2.6"></circle>{% endfor %}
+                                    {% for tick in message_chart.tick_data %}<text class="chart-axis-label" x="{{ tick.x }}" y="{{ message_chart.height - 8 }}" text-anchor="middle">{{ tick.label }}</text>{% endfor %}
+                                    <defs>
+                                        <linearGradient id="msgArea" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stop-color="{{ accent_color }}" stop-opacity="0.34"></stop>
+                                            <stop offset="100%" stop-color="{{ accent_color }}" stop-opacity="0"></stop>
+                                        </linearGradient>
+                                    </defs>
+                                </svg>
+                            </div>
+                            {% else %}
+                            <div class="empty-state">
+                                <div class="empty-glyph">—</div>
+                                <div>{{ no_data }}</div>
+                            </div>
+                            {% endif %}
+                        </article>
+
+                        <article class="panel span-4">
+                            <div class="panel-head">
+                                <div>
+                                    <div class="panel-title">{{ platform_ranking }}</div>
+                                    <div class="panel-sub">{{ message_overview }}</div>
+                                </div>
+                            </div>
+                            {% if platform_ranking_rows %}
+                            <div class="rank-list">
+                                {% for row in platform_ranking_rows %}
+                                <div class="rank-row">
+                                    <div class="rank-top">
+                                        <div class="rank-name">{{ row.name }}</div>
+                                        <div class="rank-value">{{ row.value }}</div>
+                                    </div>
+                                    <div class="progress"><div class="progress-fill" style="width: {{ row.ratio }}%; --progress-color: {{ row.progress_color or accent_color }};"></div></div>
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <div class="empty-state">
+                                <div class="empty-glyph">—</div>
+                                <div>{{ no_data }}</div>
+                            </div>
+                            {% endif %}
+                        </article>
+                    </section>
+
+                    <div class="section-head">
+                        <div class="section-bar"></div>
+                        <div>
+                            <div class="section-kicker">{{ model_usage }}</div>
+                            <h2 class="section-title">{{ token_trend }}</h2>
+                        </div>
+                    </div>
+
+                    <section class="panel">
+                        <div class="panel-head">
+                            <div>
+                                <div class="panel-title">{{ token_trend }}</div>
+                                <div class="panel-sub">{{ tokens_24h }}</div>
+                            </div>
+                            <div class="panel-total">{{ token_total }}</div>
+                        </div>
+                        {% if token_chart_bars and token_chart_bars[0].has_data %}
+                        <div class="token-bars">
+                            {% for bar in token_chart_bars %}
+                            <div class="token-bar-wrap">
+                                <div class="token-bar-track">
+                                    <div class="token-bar" style="height: {{ bar.height }}%; --bar-color: {{ bar.color or accent_color }};"></div>
+                                </div>
+                                <div class="token-label">{{ bar.label }}</div>
+                            </div>
+                            {% endfor %}
                         </div>
                         {% else %}
-                        <div class="rank-row">
-                            <div class="rank-top">
-                                <div class="rank-name">{{ row.name }}</div>
-                                <div class="rank-value">{{ row.percent }}%</div>
-                            </div>
-                            <div class="top-note">{{ row.note }} / {{ row.value }}</div>
-                            <div class="progress"><div class="progress-fill" style="width: {{ row.percent }}%; --progress-color: {{ row.progress_color or accent_color }};"></div></div>
+                        <div class="empty-state">
+                            <div class="empty-glyph">—</div>
+                            <div>{{ no_data }}</div>
                         </div>
                         {% endif %}
-                        {% endfor %}
-                    </div>
-                    {% else %}
-                    <div class="empty-state">
-                        <div class="empty-glyph">—</div>
-                        <div>{{ no_partitions }}</div>
-                    </div>
-                    {% endif %}
-                </article>
-                {% endif %}
+                    </section>
 
-                {% if bottom_panel %}
-                <article class="panel {{ bottom_panel_span }}">
-                    <div class="panel-head">
-                        <div>
-                            <div class="panel-title">{{ bottom_panel.title }}</div>
-                            <div class="panel-sub">{{ bottom_panel.kicker }}</div>
-                        </div>
-                    </div>
-                    {% if bottom_panel.rows %}
-                    <div class="rank-list">
-                        {% for row in bottom_panel.rows %}
-                        <div class="rank-row">
-                            <div class="rank-top">
-                                <div class="rank-name">{{ row.name }}</div>
-                                <div class="rank-value">{{ row.value }}</div>
+            {% if show_token_top %}
+                    <section class="panel">
+                        <div class="panel-head">
+                            <div>
+                                <div class="panel-title">{{ recent_tokens }}</div>
+                                <div class="panel-sub">{{ tokens_24h }}</div>
                             </div>
-                            {% if row.note %}<div class="top-note">{{ row.note }}</div>{% endif %}
-                            {% if row.ratio is defined %}<div class="progress"><div class="progress-fill" style="width: {{ row.ratio }}%; --progress-color: {{ row.progress_color or accent_color }};"></div></div>{% endif %}
                         </div>
-                        {% endfor %}
-                    </div>
-                    {% else %}
-                    <div class="empty-state">
-                        <div class="empty-glyph">—</div>
-                        <div>{{ no_data }}</div>
-                    </div>
+                        {% if token_top %}
+                        <div class="token-list">
+                            {% for row in token_top %}
+                            <div class="rank-row">
+                                <div class="rank-top">
+                                    <div class="rank-name">{{ row.name }}</div>
+                                    <div class="rank-value">{{ row.value }}</div>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <div class="empty-state">
+                            <div class="empty-glyph">—</div>
+                            <div>{{ no_data }}</div>
+                        </div>
+                        {% endif %}
+                    </section>
+            {% endif %}
+
                     {% endif %}
-                </article>
-                {% endif %}
-            </section>
+                </div>
+
+                <div class="column column-system">
+                    {% if show_system_metrics %}
+                    <div class="section-head">
+                        <div class="section-bar"></div>
+                        <div>
+                            <div class="section-kicker">{{ system_status }}</div>
+                            <h2 class="section-title">{{ basic_info }}</h2>
+                        </div>
+                    </div>
+
+                    <section class="stat-grid">
+                        {% for card in system_metric_cards %}
+                        <article class="metric-card" {% if card.progress_color %}style="--progress-color: {{ card.progress_color }};"{% endif %}>
+                            <div class="metric-label">{{ card.label }}</div>
+                            <div class="metric-value">{{ card.value }}</div>
+                            <div class="top-note">{{ card.note }}</div>
+                            {% if card.progress is defined and card.progress is not none %}
+                            <div class="progress"><div class="progress-fill" style="width: {{ card.progress }}%; --progress-color: {{ card.progress_color or accent_color }};"></div></div>
+                            {% endif %}
+                        </article>
+                        {% endfor %}
+                    </section>
+
+                    {% if system_history_panel %}
+                    <div class="section-head">
+                        <div class="section-bar"></div>
+                        <div>
+                            <div class="section-kicker">{{ system_history_panel.kicker }}</div>
+                            <h2 class="section-title">{{ system_history_panel.title }}</h2>
+                        </div>
+                    </div>
+
+                    <section class="panel">
+                        {% if system_history_panel.cards %}
+                        <div class="history-grid">
+                            {% for card in system_history_panel.cards %}
+                            <article class="history-card">
+                                <div class="history-head">
+                                    <div class="history-name">{{ card.label }}</div>
+                                    <div class="history-value">{{ card.value }}</div>
+                                </div>
+                                {% if card.chart.has_data %}
+                                <svg class="history-chart" viewBox="0 0 {{ card.chart.width }} {{ card.chart.height }}" preserveAspectRatio="none">
+                                    {% if card.chart.area_points %}<polygon points="{{ card.chart.area_points }}" fill="url(#histArea{{ loop.index }})" opacity="0.9"></polygon>{% endif %}
+                                    {% if card.chart.points %}<polyline class="history-line" style="stroke: {{ card.progress_color or accent_color }};" points="{{ card.chart.points }}"></polyline>{% endif %}
+                                    <defs>
+                                        <linearGradient id="histArea{{ loop.index }}" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stop-color="{{ card.progress_color or accent_color }}" stop-opacity="0.20"></stop>
+                                            <stop offset="100%" stop-color="{{ card.progress_color or accent_color }}" stop-opacity="0"></stop>
+                                        </linearGradient>
+                                    </defs>
+                                </svg>
+                                {% endif %}
+                                <div class="history-caption">
+                                    <span>{{ card.note }}</span>
+                                    <span>{{ card.window_label }}</span>
+                                </div>
+                                {% if card.footer %}<div class="history-caption"><span>{{ card.footer }}</span></div>{% endif %}
+                            </article>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <div class="empty-state">
+                            <div class="empty-glyph">—</div>
+                            <div>{{ system_history_panel.empty_text }}</div>
+                        </div>
+                        {% endif %}
+                    </section>
+                    {% endif %}
+
+                    <section class="grid">
+                        <article class="panel {{ info_panel_span }}">
+                            <div class="panel-head">
+                                <div>
+                                    <div class="panel-title">{{ basic_info }}</div>
+                                    <div class="panel-sub">{{ system_status }}</div>
+                                </div>
+                            </div>
+                            {% if info_rows %}
+                            <div class="meta-list">
+                                {% for row in info_rows %}
+                                <div class="meta-row">
+                                    <div class="meta-label">{{ row.label }}</div>
+                                    <div class="meta-value">{{ row.value }}</div>
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <div class="empty-state">
+                                <div class="empty-glyph">—</div>
+                                <div>{{ no_data }}</div>
+                            </div>
+                            {% endif %}
+                        </article>
+
+                        {% if show_disk_panel %}
+                        <article class="panel {{ disk_panel_span }}">
+                            <div class="panel-head">
+                                <div>
+                                    <div class="panel-title">{{ disk_usage }}</div>
+                                    <div class="panel-sub">{{ disk }}</div>
+                                </div>
+                            </div>
+                            {% if disk_rows %}
+                            <div class="rank-list">
+                                {% for row in disk_rows %}
+                                {% if row.is_placeholder %}
+                                <div class="rank-row">
+                                    <div class="rank-top">
+                                        <div class="rank-name">{{ row.name }}</div>
+                                        <div class="rank-value">—</div>
+                                    </div>
+                                    {% if row.note %}<div class="top-note">{{ row.note }}</div>{% endif %}
+                                </div>
+                                {% else %}
+                                <div class="rank-row">
+                                    <div class="rank-top">
+                                        <div class="rank-name">{{ row.name }}</div>
+                                        <div class="rank-value">{{ row.percent }}%</div>
+                                    </div>
+                                    <div class="top-note">{{ row.note }} / {{ row.value }}</div>
+                                    <div class="progress"><div class="progress-fill" style="width: {{ row.percent }}%; --progress-color: {{ row.progress_color or accent_color }};"></div></div>
+                                </div>
+                                {% endif %}
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <div class="empty-state">
+                                <div class="empty-glyph">—</div>
+                                <div>{{ no_partitions }}</div>
+                            </div>
+                            {% endif %}
+                        </article>
+                        {% endif %}
+
+                        {% if bottom_panel %}
+                        <article class="panel {{ bottom_panel_span }}">
+                            <div class="panel-head">
+                                <div>
+                                    <div class="panel-title">{{ bottom_panel.title }}</div>
+                                    <div class="panel-sub">{{ bottom_panel.kicker }}</div>
+                                </div>
+                            </div>
+                            {% if bottom_panel.rows %}
+                            <div class="rank-list">
+                                {% for row in bottom_panel.rows %}
+                                <div class="rank-row">
+                                    <div class="rank-top">
+                                        <div class="rank-name">{{ row.name }}</div>
+                                        <div class="rank-value">{{ row.value }}</div>
+                                    </div>
+                                    {% if row.note %}<div class="top-note">{{ row.note }}</div>{% endif %}
+                                    {% if row.ratio is defined %}<div class="progress"><div class="progress-fill" style="width: {{ row.ratio }}%; --progress-color: {{ row.progress_color or accent_color }};"></div></div>{% endif %}
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <div class="empty-state">
+                                <div class="empty-glyph">—</div>
+                                <div>{{ no_data }}</div>
+                            </div>
+                            {% endif %}
+                        </article>
+                        {% endif %}
+                    </section>
+
+                    {% endif %}
+                </div>
+            </div>
 
             <div class="{{ footer_class }}">{{ footer_text }} · {{ generated }} {{ generated_text }}</div>
         </main>
