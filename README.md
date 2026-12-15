@@ -7,6 +7,15 @@
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![AstrBot](https://img.shields.io/badge/AstrBot-plugin-6ea8ff)
 
+## 例图 / Samples
+
+| 档位 / Variant | 预览 |
+| --- | --- |
+| 默认 `default` | ![默认看板](docs/samples/dashboard-default.jpg) |
+| 聊天 `chat` | ![聊天档位](docs/samples/dashboard-chat.jpg) |
+| 横版 `horizontal` | ![横版布局](docs/samples/dashboard-horizontal.jpg) |
+| 浅色 `light_card` | ![浅色主题](docs/samples/dashboard-light.jpg) |
+
 ## 概述 / Overview
 
 本插件会生成适合聊天场景分享的竖版看板图片，重点展示两类稳定数据：  
