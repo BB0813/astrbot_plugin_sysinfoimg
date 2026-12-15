@@ -19,12 +19,13 @@ if CURRENT_DIR not in sys.path:
     sys.path.insert(0, CURRENT_DIR)
 
 try:
-    from .monitor import collect_system_info
+    from .monitor import collect_system_info, list_disks, norm_mounts
     from . import dashboard_runtime as dashboard_runtime_module
     from .utils import (
         fmt_duration,
         fmt_rate,
         get_labels,
+        get_messages,
         check_chinese_fonts,
         merge_config,
         resolve_background,
@@ -36,12 +37,13 @@ try:
         estimate_history_max_entries,
     )
 except ImportError:
-    from monitor import collect_system_info
+    from monitor import collect_system_info, list_disks, norm_mounts
     import dashboard_runtime as dashboard_runtime_module
     from utils import (
         fmt_duration,
         fmt_rate,
         get_labels,
+        get_messages,
         check_chinese_fonts,
         merge_config,
         resolve_background,
@@ -270,7 +272,9 @@ def _normalize_umo_dict(umo: Any) -> Dict[str, Any]:
 
 
 def _build_umo_key(umo_dict: Dict[str, Any]) -> str:
-    return str(umo_dict.get("session_id", "unknown")) + str(umo_dict.get("group_id", ""))
+    session_id = str(umo_dict.get("session_id") or "unknown")
+    group_id = str(umo_dict.get("group_id") or "")
+    return f"{session_id}::{group_id}"
 
 
 
@@ -343,22 +347,26 @@ def _evaluate_alert_metrics(sysinfo: Dict[str, Any], cfg: Dict[str, Any]) -> Lis
     labels = _alert_metric_labels(locale)
     thresholds = _build_alert_thresholds(cfg)
 
-    disk_peak = {"value": 0.0, "name": ""}
-    disk_total = sysinfo.get("disk_total") or {}
-    try:
-        disk_total_percent = float(disk_total.get("percent") or 0)
-        if disk_total_percent >= disk_peak["value"]:
-            disk_peak = {"value": disk_total_percent, "name": ""}
-    except (TypeError, ValueError):
-        pass
-
+    disk_peak = {"value": 0.0, "name": "", "overall": False}
     for row in sysinfo.get("disk_info") or []:
         try:
             percent = float(row.get("percent") or 0)
         except (TypeError, ValueError):
             continue
-        if percent >= disk_peak["value"]:
-            disk_peak = {"value": percent, "name": str(row.get("mount") or "").strip()}
+        if percent > disk_peak["value"]:
+            disk_peak = {
+                "value": percent,
+                "name": str(row.get("mount") or "").strip(),
+                "overall": False,
+            }
+
+    disk_total = sysinfo.get("disk_total") or {}
+    try:
+        disk_total_percent = float(disk_total.get("percent") or 0)
+    except (TypeError, ValueError):
+        disk_total_percent = 0.0
+    if disk_total_percent > disk_peak["value"]:
+        disk_peak = {"value": disk_total_percent, "name": "", "overall": True}
 
     battery_info = sysinfo.get("battery") or {}
     container_info = sysinfo.get("containers") or {}
@@ -382,7 +390,7 @@ def _evaluate_alert_metrics(sysinfo: Dict[str, Any], cfg: Dict[str, Any]) -> Lis
         "disk": {"comparison": "ge", "unit": "%", "available": True},
         "swap": {"comparison": "ge", "unit": "%", "available": True},
         "gpu": {"comparison": "ge", "unit": "%", "available": bool(sysinfo.get("gpu"))},
-        "temperature": {"comparison": "ge", "unit": "?C", "available": bool(sysinfo.get("temperature"))},
+        "temperature": {"comparison": "ge", "unit": "°C", "available": bool(sysinfo.get("temperature"))},
         "battery": {"comparison": "le", "unit": "%", "available": bool(battery_info) and not bool(battery_info.get("plugged"))},
         "containers": {"comparison": "ge", "unit": "", "available": bool(container_info)},
     }
@@ -408,8 +416,11 @@ def _evaluate_alert_metrics(sysinfo: Dict[str, Any], cfg: Dict[str, Any]) -> Lis
             comparison_symbol = chr(0x2265) if locale == "zh" else ">="
 
         label = labels[key]
-        if key == "disk" and disk_peak["name"]:
-            label = f"{label}({disk_peak['name']})" if locale == "zh" else f"{label} ({disk_peak['name']})"
+        if key == "disk":
+            if disk_peak["name"]:
+                label = f"{label}({disk_peak['name']})" if locale == "zh" else f"{label} ({disk_peak['name']})"
+            elif disk_peak["overall"]:
+                label = f"{label}(总览)" if locale == "zh" else f"{label} (overall)"
 
         unit = str(rule.get("unit") or "")
         if key == "containers":
@@ -442,15 +453,15 @@ def _format_alert_metric_line(item: Dict[str, Any]) -> str:
 
 def _format_alert_message(triggered: List[Dict[str, Any]], locale: str) -> str:
     if locale == "zh":
-        return "?? ???????" + "?".join(_format_alert_metric_line(item) for item in triggered)
-    return "?? System alert: " + "; ".join(_format_alert_metric_line(item) for item in triggered)
+        return "⚠️ 系统状态告警：" + "；".join(_format_alert_metric_line(item) for item in triggered)
+    return "⚠️ System alert: " + "; ".join(_format_alert_metric_line(item) for item in triggered)
 
 
 
 def _format_recovery_message(locale: str) -> str:
     if locale == "zh":
-        return "? ???????????????"
-    return "? System metrics are back within the configured alert thresholds."
+        return "✅ 系统指标已恢复到告警阈值内。"
+    return "✅ System metrics are back within the configured alert thresholds."
 
 
 
@@ -593,7 +604,7 @@ def _build_host_diagnostics_payload(sysinfo: Dict[str, Any], cfg: Dict[str, Any]
     }
 
 
-@register("sysinfoimg", "Binbim", "ç³»ç»ç¶æå¾çæä»¶", "V2.8.1")
+@register("sysinfoimg", "Binbim", "系统状态图片插件", "V2.8.1")
 class ImgSysInfoPlugin(Star):
     CONFIG_NAMESPACE = "astrbot_plugin_sysinfoimg"
 
@@ -794,6 +805,14 @@ class ImgSysInfoPlugin(Star):
                 session_config = None
         return merge_config(plugin_config, session_config, command_params)
 
+    def _messages(self, event_or_umo: Any) -> Dict[str, str]:
+        """Return the user-facing message catalog for the active locale."""
+        try:
+            locale = str(self._get_cfg(event_or_umo).get("locale", "zh"))
+        except Exception:
+            locale = "zh"
+        return get_messages(locale)
+
     async def get_sysinfo_url(self, event_or_umo, title: str = "", command_params: Optional[Dict[str, Any]] = None):
         cfg = self._get_cfg(event_or_umo, command_params=command_params)
         bg_image, background_fit_css = resolve_background(
@@ -833,17 +852,17 @@ class ImgSysInfoPlugin(Star):
         if url:
             yield event.image_result(url)
         else:
-            yield event.plain_result("生成图片失败，请检查日志。")
+            yield event.plain_result(self._messages(event)["render_failed"])
 
     @filter.command("sysinfo")
     async def sysinfo(self, event: AstrMessageEvent, title: str = ""):
         async for result in self._handle_sysinfo(event, title):
             yield result
 
-    @filter.regex("^[\/!！\.]?(?:系统状态|系统状态面板)(?:\s+(.*))?$")
+    @filter.regex(r"^[/!！\.]?(?:系统状态|系统状态面板)(?:\s+(.*))?$")
     async def sysinfo_regex(self, event: AstrMessageEvent):
         msg = event.message_str.strip()
-        match = re.match(r"^[\/!！\.]?(?:系统状态|系统状态面板)(?:\s+(.*))?$", msg)
+        match = re.match(r"^[/!！\.]?(?:系统状态|系统状态面板)(?:\s+(.*))?$", msg)
         title = match.group(1) if match and match.group(1) else ""
         async for result in self._handle_sysinfo(event, title):
             yield result
@@ -854,10 +873,10 @@ class ImgSysInfoPlugin(Star):
         async for result in self._handle_sysinfo_history(event, hours):
             yield result
 
-    @filter.regex(r"^[\\/!！\\.]?(?:系统历史趋势|系统趋势)(?:\\s+(.*))?$")
+    @filter.regex(r"^[/!！\.]?(?:系统历史趋势|系统趋势)(?:\s+(.*))?$")
     async def sysinfo_history_regex(self, event: AstrMessageEvent):
         msg = event.message_str.strip()
-        match = re.match(r"^[\\/!！\\.]?(?:系统历史趋势|系统趋势)(?:\\s+(.*))?$", msg)
+        match = re.match(r"^[/!！\.]?(?:系统历史趋势|系统趋势)(?:\s+(.*))?$", msg)
         hours = match.group(1) if match and match.group(1) else ""
         async for result in self._handle_sysinfo_history(event, hours):
             yield result
@@ -869,9 +888,9 @@ class ImgSysInfoPlugin(Star):
             try:
                 command_params["history_chart_hours"] = max(1, min(72, int(hours)))
             except ValueError:
-                yield event.plain_result("请输入有效的小时数，例如：/sysinfo_history 24。")
+                yield event.plain_result(self._messages(event)["invalid_hours"])
                 return
-        title = "系统历史趋势" if locale == "zh" else "System History"
+        title = self._messages(event)["history_title"]
         async for result in self._handle_sysinfo(event, title, command_params=command_params):
             yield result
 
@@ -880,10 +899,10 @@ class ImgSysInfoPlugin(Star):
         async for result in self._handle_sysinfo_auto(event, interval):
             yield result
 
-    @filter.regex(r"^[\/!！\.]?自动系统状态(?:\s+(.*))?$")
+    @filter.regex(r"^[/!！\.]?自动系统状态(?:\s+(.*))?$")
     async def sysinfo_auto_regex(self, event: AstrMessageEvent):
         msg = event.message_str.strip()
-        match = re.match(r"^[\/!！\.]?自动系统状态(?:\s+(.*))?$", msg)
+        match = re.match(r"^[/!！\.]?自动系统状态(?:\s+(.*))?$", msg)
         interval = match.group(1) if match and match.group(1) else ""
         async for result in self._handle_sysinfo_auto(event, interval):
             yield result
@@ -891,7 +910,7 @@ class ImgSysInfoPlugin(Star):
     async def _handle_sysinfo_auto(self, event: AstrMessageEvent, interval: str = ""):
         if not interval:
             help_text = str(self._get_cfg(event).get("sysinfo_auto_help", "")).strip()
-            yield event.plain_result(help_text or "请提供间隔分钟数，例如：sysinfo_auto 60。输入 off 关闭。")
+            yield event.plain_result(help_text or self._messages(event)["auto_usage"])
             return
 
         self._reload_settings()
@@ -900,22 +919,22 @@ class ImgSysInfoPlugin(Star):
             umo_dict = _normalize_umo_dict(umo)
             umo_key = _build_umo_key(umo_dict)
         except Exception as exc:
-            yield event.plain_result(f"无法获取会话信息：{exc}")
+            yield event.plain_result(self._messages(event)["session_info_failed"].format(error=exc))
             return
 
         if interval.lower() == "off":
             removed = self._remove_session_tasks(umo_key, TASK_MODE_REPORT)
             self._save_tasks()
             if removed:
-                yield event.plain_result("已关闭当前会话的自动发送。")
+                yield event.plain_result(self._messages(event)["auto_disabled"])
             else:
-                yield event.plain_result("当前会话没有开启定时发送。")
+                yield event.plain_result(self._messages(event)["auto_not_enabled"])
             return
 
         try:
             minutes = int(interval)
             if minutes < 1:
-                yield event.plain_result("间隔必须大于等于 1 分钟。")
+                yield event.plain_result(self._messages(event)["invalid_interval"])
                 return
 
             self._remove_session_tasks(umo_key, TASK_MODE_REPORT)
@@ -932,24 +951,25 @@ class ImgSysInfoPlugin(Star):
             self.last_run[task_id] = now
             self._save_tasks()
 
-            url = await self.get_sysinfo_url(event, "Test Report")
+            messages = self._messages(event)
+            url = await self.get_sysinfo_url(event, messages["test_title"])
             if url:
                 yield event.image_result(url)
-                yield event.plain_result(f"✅ 已开启自动发送，每 {minutes} 分钟发送一次。")
+                yield event.plain_result(messages["auto_enabled"].format(minutes=minutes))
             else:
-                yield event.plain_result("❌ 测试发送失败，请检查日志。")
+                yield event.plain_result(messages["test_send_failed"])
         except ValueError:
-            yield event.plain_result("请输入有效的分钟数。")
+            yield event.plain_result(self._messages(event)["invalid_minutes"])
 
     @filter.command("sysinfo_alert")
     async def sysinfo_alert(self, event: AstrMessageEvent, interval: str = ""):
         async for result in self._handle_sysinfo_alert(event, interval):
             yield result
 
-    @filter.regex(r"^[\\/!！\\.]?系统状态告警(?:\\s+(.*))?$")
+    @filter.regex(r"^[/!！\.]?系统状态告警(?:\s+(.*))?$")
     async def sysinfo_alert_regex(self, event: AstrMessageEvent):
         msg = event.message_str.strip()
-        match = re.match(r"^[\\/!！\\.]?系统状态告警(?:\\s+(.*))?$", msg)
+        match = re.match(r"^[/!！\.]?系统状态告警(?:\s+(.*))?$", msg)
         interval = match.group(1) if match and match.group(1) else ""
         async for result in self._handle_sysinfo_alert(event, interval):
             yield result
@@ -957,13 +977,10 @@ class ImgSysInfoPlugin(Star):
     async def _handle_sysinfo_alert(self, event: AstrMessageEvent, interval: str = ""):
         cfg = self._get_cfg(event)
         locale = str(cfg.get("locale", "zh"))
+        messages = self._messages(event)
         if not interval:
             help_text = str(cfg.get("sysinfo_alert_help", "")).strip()
-            default_help = (
-                "请使用 /sysinfo_alert <分钟> 开启阈值告警，"
-                "输入 status 查看状态，输入 off 关闭。"
-            )
-            yield event.plain_result(help_text or default_help)
+            yield event.plain_result(help_text or messages["alert_usage"])
             return
 
         self._reload_settings()
@@ -971,7 +988,7 @@ class ImgSysInfoPlugin(Star):
             umo_dict = _normalize_umo_dict(event.unified_msg_origin)
             umo_key = _build_umo_key(umo_dict)
         except Exception as exc:
-            yield event.plain_result(f"无法获取会话信息：{exc}")
+            yield event.plain_result(self._messages(event)["session_info_failed"].format(error=exc))
             return
 
         action = interval.strip().lower()
@@ -979,9 +996,9 @@ class ImgSysInfoPlugin(Star):
             removed = self._remove_session_tasks(umo_key, TASK_MODE_ALERT)
             self._save_tasks()
             if removed:
-                yield event.plain_result("已关闭当前会话的阈值告警。")
+                yield event.plain_result(self._messages(event)["alert_disabled"])
             else:
-                yield event.plain_result("当前会话没有开启阈值告警。")
+                yield event.plain_result(self._messages(event)["alert_not_enabled"])
             return
 
         if action == "status":
@@ -998,7 +1015,7 @@ class ImgSysInfoPlugin(Star):
         try:
             minutes = int(action)
             if minutes < 1:
-                yield event.plain_result("间隔必须大于等于 1 分钟。")
+                yield event.plain_result(self._messages(event)["invalid_interval"])
                 return
 
             self._remove_session_tasks(umo_key, TASK_MODE_ALERT)
@@ -1030,20 +1047,21 @@ class ImgSysInfoPlugin(Star):
             self.auto_tasks[task_id] = task
             self._save_tasks()
 
-            status_text = "当前状态正常。"
+            status_text = messages["alert_status_normal"]
             if triggered:
                 status_text = _format_alert_message(triggered, locale)
             yield event.plain_result(
-                f"✅ 已开启阈值告警，每 {minutes} 分钟检查一次。{status_text}"
+                messages["alert_enabled"].format(minutes=minutes) + status_text
             )
         except ValueError:
-            yield event.plain_result("请输入有效的分钟数。")
+            yield event.plain_result(self._messages(event)["invalid_minutes"])
 
     async def _run_report_task(self, task_id: str, task: Dict[str, Any], now: float):
         from astrbot.core.platform.sources.unified_message_origin import UnifiedMessageOrigin
 
         umo = UnifiedMessageOrigin(**task["umo_dict"])
-        url = await self.get_sysinfo_url(umo, "Scheduled Report")
+        title = get_messages(str(self._get_cfg(umo).get("locale", "zh")))["report_title"]
+        url = await self.get_sysinfo_url(umo, title)
         if url:
             sent = await self._send_scheduler_chain(umo, image_url=url)
             if sent:
@@ -1137,7 +1155,7 @@ class ImgSysInfoPlugin(Star):
         async for result in self._handle_sysinfo_conf(event):
             yield result
 
-    @filter.regex(r"^[\/!！\.]?系统状态配置$")
+    @filter.regex(r"^[/!！\.]?系统状态配置$")
     async def sysinfo_conf_regex(self, event: AstrMessageEvent):
         async for result in self._handle_sysinfo_conf(event):
             yield result
@@ -1185,7 +1203,7 @@ class ImgSysInfoPlugin(Star):
         async for result in self._handle_sysinfo_disks(event):
             yield result
 
-    @filter.regex(r"^[\/!！\.]?系统磁盘列表$")
+    @filter.regex(r"^[/!！\.]?系统磁盘列表$")
     async def sysinfo_disks_regex(self, event: AstrMessageEvent):
         async for result in self._handle_sysinfo_disks(event):
             yield result
@@ -1195,7 +1213,7 @@ class ImgSysInfoPlugin(Star):
         async for result in self._handle_sysinfo_stats_diag(event):
             yield result
 
-    @filter.regex(r"^[\/!！\.]?系统状态统计诊断$")
+    @filter.regex(r"^[/!！\.]?系统状态统计诊断$")
     async def sysinfo_stats_diag_regex(self, event: AstrMessageEvent):
         async for result in self._handle_sysinfo_stats_diag(event):
             yield result
@@ -1211,7 +1229,7 @@ class ImgSysInfoPlugin(Star):
         async for result in self._handle_sysinfo_host_diag(event):
             yield result
 
-    @filter.regex(r"^[\/!?\.]?系统主机诊断$")
+    @filter.regex(r"^[/!！\.]?系统主机诊断$")
     async def sysinfo_host_diag_regex(self, event: AstrMessageEvent):
         async for result in self._handle_sysinfo_host_diag(event):
             yield result
@@ -1239,8 +1257,6 @@ class ImgSysInfoPlugin(Star):
         yield event.plain_result(json.dumps(payload, ensure_ascii=False, indent=2))
 
     async def _handle_sysinfo_disks(self, event: AstrMessageEvent):
-        from monitor import list_disks, norm_mounts
-
         cfg = self._get_cfg(event)
         partitions = norm_mounts(cfg.get("disk_partitions", []))
         disks, _, _ = list_disks(partitions)

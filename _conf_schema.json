@@ -236,37 +236,37 @@
     "default": true
   },
   "enable_deep_host_metrics": {
-    "description": "??????????",
+    "description": "开启深度主机指标采集",
     "type": "bool",
     "default": true
   },
   "show_battery_card": {
-    "description": "??????",
+    "description": "显示电池卡片",
     "type": "bool",
     "default": true
   },
   "show_temperature_card": {
-    "description": "??????",
+    "description": "显示温度卡片",
     "type": "bool",
     "default": true
   },
   "show_gpu_card": {
-    "description": "?? GPU ??",
+    "description": "显示 GPU 卡片",
     "type": "bool",
     "default": true
   },
   "show_container_card": {
-    "description": "??????",
+    "description": "显示容器卡片",
     "type": "bool",
     "default": true
   },
   "alert_gpu_percent": {
-    "description": "GPU ?????0 ????",
+    "description": "GPU 告警阈值，0 表示禁用",
     "type": "int",
     "default": 95
   },
   "alert_temperature_c": {
-    "description": "????????????0 ????",
+    "description": "温度告警阈值（摄氏度），0 表示禁用",
     "type": "int",
     "default": 85
   },
