@@ -51,9 +51,9 @@ This plugin renders a portrait dashboard image for chat sharing and focuses on t
 | `title` | `系统状态` | 图片标题 | Dashboard title |
 | `theme` | `custom_dashboard` | 主题预设 | Theme preset |
 | `width` | `960` | 逻辑布局宽度 | Logical layout width |
-| `height` | `1760` | 逻辑布局高度 | Logical layout height |
+| `height` | `1760` | 逻辑布局高度下限，内容超出时自动增高 | Minimum logical layout height; grows when the content needs more room |
 | `render_scale` | `3` | 高清渲染倍数 | High-resolution render scale |
-| `locale` | `zh` | 界面语言 | Interface language |
+| `locale` | `zh` | 界面语言，同时作用于图片与指令回复 | Interface language, applied to both the image and the command replies |
 | `background_mode` | `none` | 背景模式：`none` / `url` / `file` | Background mode: `none` / `url` / `file` |
 | `show_cpu` | `true` | 显示 CPU 卡片 | Show CPU card |
 | `show_memory` | `true` | 显示内存卡片 | Show memory card |
@@ -181,6 +181,18 @@ pip install -r requirements-dev.txt
 
 将插件放入 AstrBot 插件目录后，在 AstrBot WebUI 中重载即可。  
 After placing the plugin in your AstrBot plugin directory, reload it in AstrBot WebUI.
+
+## 测试 / Tests
+
+测试不依赖 AstrBot 运行时，`tests/` 下的桩模块会替代框架接口：  
+The tests do not need a running AstrBot; the stub under `tests/` stands in for the framework:
+
+```bash
+pytest -q
+```
+
+覆盖范围包括告警文案、磁盘告警归因、会话键、指令正则、背景缓存与配置 schema 一致性。  
+It covers alert wording, disk alert attribution, session keys, command regexes, background caching, and config schema consistency.
 
 ## 常见问题 / FAQ
 
