@@ -23,6 +23,7 @@ Thumbs.db
 
 # Local build / release
 release_upload_*/
+dist/
 
 # Local images or temp files
 *.log

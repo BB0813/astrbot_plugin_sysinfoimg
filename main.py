@@ -437,7 +437,7 @@ def _build_host_diagnostics_payload(sysinfo: Dict[str, Any], cfg: Dict[str, Any]
     }
 
 
-@register("sysinfoimg", "Binbim", "系统状态图片插件", "V2.8.1")
+@register("sysinfoimg", "Binbim", "系统状态图片插件", "V2.8.2")
 class ImgSysInfoPlugin(Star):
     CONFIG_NAMESPACE = "astrbot_plugin_sysinfoimg"
 
