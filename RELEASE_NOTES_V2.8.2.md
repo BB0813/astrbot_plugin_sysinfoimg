@@ -44,6 +44,9 @@ outlive its own reload.
 - Pass the session origin to the renderer so a session-bound render endpoint is
   honoured
 - Store `system_history.json` compactly, since it is rewritten on every sample
+- Keep runtime state out of the plugin source tree: `system_history.json` and
+  `auto_tasks.json` now live in AstrBot's plugin data directory, with existing
+  files migrated over on first run
 
 ## Cleanup
 
@@ -53,6 +56,8 @@ outlive its own reload.
 - Remove the unused `get_top_processes()` and `net_sample()` helpers from
   `monitor.py`
 - Remove the unused runtime collector from `main.py`
+- Stop tracking `system_history.json`, which had committed real host telemetry
+  to the repository
 
 ## Added
 
