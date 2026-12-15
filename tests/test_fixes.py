@@ -384,3 +384,29 @@ class TestProfilesAndLayouts(unittest.TestCase):
             **{**common, "show_system_metrics": False}
         )
         self.assertLess(without_system, full)
+
+
+class TestVisualConfigPage(unittest.TestCase):
+    """The plugin ships an AstrBot plugin page under views/."""
+
+    def test_view_files_exist(self):
+        views = os.path.join(PLUGIN_DIR, "views")
+        for name in ("index.html", "style.css", "app.js"):
+            self.assertTrue(os.path.exists(os.path.join(views, name)), name)
+
+    def test_release_package_includes_the_views(self):
+        script = os.path.join(PLUGIN_DIR, "scripts", "build_release.py")
+        with open(script, encoding="utf-8") as fh:
+            content = fh.read()
+        self.assertIn('"views"', content)
+
+    def test_page_references_only_elements_it_defines(self):
+        import re
+        views = os.path.join(PLUGIN_DIR, "views")
+        with open(os.path.join(views, "index.html"), encoding="utf-8") as fh:
+            html = fh.read()
+        with open(os.path.join(views, "app.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        ids = set(re.findall(r'id="([^"]+)"', html))
+        for element in re.findall(r'\$\("([^"]+)"\)', js):
+            self.assertIn(element, ids, element)

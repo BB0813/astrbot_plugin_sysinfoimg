@@ -148,6 +148,21 @@ A profile or layout can also be picked straight from the command: `/sysinfo chat
 - 历史趋势面板现在可在指标可用时追加 GPU 利用率与温度趋势。  
   The history trend panel can now append GPU utilization and temperature trends when those metrics are available.
 
+## 可视化配置页 / Visual Config Page
+
+插件自带一个 AstrBot 插件页面（`views/`），在 WebUI 的插件详情里可以直接打开。  
+The plugin ships with an AstrBot plugin page (`views/`) that opens from the plugin detail view in the WebUI.
+
+- 左侧调整主题、强调色、文字色、背景、尺寸、档位与布局，右侧实时渲染出实际效果。  
+  Adjust the theme, colours, background, size, profile and layout on the left and the real dashboard is rendered on the right.
+- 「保存到插件」把当前设置写回插件配置，「导出配置」复制或下载一份 JSON。  
+  "保存到插件" writes the settings back to the plugin config, "导出配置" copies or downloads them as JSON.
+- 预览使用当前主机的实时数据，与聊天里发出的图片一致。  
+  The preview uses the live data of the host, so it matches what the chat sends.
+
+需要 AstrBot 支持插件页面与插件 Web API；旧版本会自动跳过注册并保持原有功能。  
+It needs an AstrBot version that supports plugin pages and plugin web APIs. Older versions simply skip the registration and keep working as before.
+
 ## 贡献者自动更新 / Contributor Auto Update
 
 仓库已经内置贡献者自动维护链路：  
@@ -186,6 +201,7 @@ See `CONTRIBUTORS.md` for the full contributor table.
 - `templates/apple_class.html` - HTML 看板模板 / HTML dashboard template
 - `_conf_schema.json` - AstrBot 配置 schema / AstrBot config schema
 - `scripts/update_contributors.py` - 贡献者名单生成脚本 / contributor generator script
+- `views/` - AstrBot 可视化配置页 / the AstrBot visual config page
 - `metadata.yaml` 与 `main.py`（仓库根目录）- 当前发布入口 / active plugin entry for release
 - `archive/README.md` - 归档内容说明 / archive guide
 - `archive/astrbot_plugin_sysinfoimg/` - 历史实现参考归档，不参与当前发布 / archived legacy implementation, not part of the current release

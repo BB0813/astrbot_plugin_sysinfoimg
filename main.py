@@ -468,6 +468,48 @@ class ImgSysInfoPlugin(Star):
         is disabled or reloaded, so the loops never outlive the plugin instance.
         """
         self._start_background_tasks()
+        self._register_web_apis()
+
+    def _register_web_apis(self) -> None:
+        """Expose the preview endpoint used by the visual config page."""
+        register = getattr(self.context, "register_web_api", None)
+        if not callable(register):
+            logger.info("This AstrBot version does not support plugin web APIs.")
+            return
+        try:
+            register(
+                "/sysinfoimg/preview",
+                self._handle_preview_api,
+                ["GET"],
+                "Render a dashboard preview with a candidate configuration",
+            )
+        except Exception as exc:
+            logger.warning(f"Could not register the preview endpoint: {exc}")
+
+    async def _handle_preview_api(self, **kwargs):
+        """Render a dashboard preview for the visual config page."""
+        try:
+            from astrbot.api.web import json_response, request
+        except Exception as exc:  # pragma: no cover - depends on the host
+            logger.warning(f"The plugin web API is unavailable: {exc}")
+            return {"status": "error", "message": str(exc)}
+
+        raw = request.query.get("config") or ""
+        try:
+            candidate = json.loads(raw) if raw else {}
+        except Exception:
+            candidate = {}
+        if not isinstance(candidate, dict):
+            candidate = {}
+
+        cfg = dict(self.config)
+        cfg.update(candidate)
+        try:
+            url = await self.render_dashboard(cfg, title=str(cfg.get("title", "") or ""))
+        except Exception as exc:
+            logger.error(f"Preview render failed: {exc}")
+            return json_response({"status": "error", "message": str(exc)}, status_code=500)
+        return json_response({"status": "ok", "url": url})
 
     async def terminate(self) -> None:
         """Cancel the background loops when the plugin is disabled or reloaded."""
@@ -710,6 +752,11 @@ class ImgSysInfoPlugin(Star):
 
     async def get_sysinfo_url(self, event_or_umo, title: str = "", command_params: Optional[Dict[str, Any]] = None):
         cfg = self._get_cfg(event_or_umo, command_params=command_params)
+        umo = str(event_or_umo.unified_msg_origin) if hasattr(event_or_umo, "unified_msg_origin") else str(event_or_umo)
+        return await self.render_dashboard(cfg, title=title, umo=umo)
+
+    async def render_dashboard(self, cfg: Dict[str, Any], title: str = "", umo: str = "") -> str:
+        """Render the dashboard with an explicit configuration."""
         bg_image, background_fit_css = resolve_background(
             str(cfg.get("background_mode", "none")),
             str(cfg.get("background_url", "")),
@@ -718,7 +765,6 @@ class ImgSysInfoPlugin(Star):
             str(cfg.get("background_fit", "cover")),
         )
 
-        umo = str(event_or_umo.unified_msg_origin) if hasattr(event_or_umo, "unified_msg_origin") else str(event_or_umo)
         render_data = await build_dashboard_render_data(
             self.context,
             cfg,

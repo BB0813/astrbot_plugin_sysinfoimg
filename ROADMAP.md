@@ -54,11 +54,12 @@ Status: first version delivered
 
 ### Phase 5 - Visual Config Page (V3.0.x)
 
-Status: planned
+Status: first version delivered
 
 - Add an AstrBot Plugin Page for live preview.
 - Preview theme, background, colors, and layout in real time.
 - Export a recommended config from the preview page.
+- Save the previewed configuration straight back to the plugin config.
 
 ## Principles
 
