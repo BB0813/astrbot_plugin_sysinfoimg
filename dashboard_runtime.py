@@ -13,11 +13,11 @@ if CURRENT_DIR not in sys.path:
 
 try:
     from .monitor import collect_system_info
-    from .utils import fmt_rate
+    from .utils import fmt_duration, fmt_rate
     from .history_store import append_history_sample, build_history_record, estimate_history_max_entries, load_history_samples
 except ImportError:
     from monitor import collect_system_info
-    from utils import fmt_rate
+    from utils import fmt_duration, fmt_rate
     from history_store import append_history_sample, build_history_record, estimate_history_max_entries, load_history_samples
 
 THEME_PRESETS = {
@@ -40,6 +40,7 @@ def dashboard_texts(locale: str) -> Dict[str, str]:
         "source_active_provider": "\u8fd0\u884c\u65f6\u5f53\u524d\u6a21\u578b", "source_default_provider": "\u5df2\u843d\u76d8\u9ed8\u8ba4\u6a21\u578b", "source_active_fallback": "\u8fd0\u884c\u65f6\u56de\u9000\uff08\u672a\u8bbe\u7f6e\u9ed8\u8ba4\u6a21\u578b\uff09",
         "hint_default_missing": "default_provider_id \u4e3a\u7a7a\uff1b\u5f53\u524d\u663e\u793a\u7684\u662f\u8fd0\u884c\u65f6\u56de\u9000\u6a21\u578b\uff0c\u4e0d\u662f\u843d\u76d8\u9ed8\u8ba4\u503c\u3002",
         "hint_default_active_mismatch": "\u843d\u76d8\u9ed8\u8ba4\u6a21\u578b\u4e0e\u5f53\u524d\u6fc0\u6d3b\u6a21\u578b\u4e0d\u4e00\u81f4\uff1b\u53ef\u80fd\u5b58\u5728\u4f1a\u8bdd\u7ea7\u8986\u76d6\u6216\u8fd0\u884c\u65f6\u5207\u6362\u3002",
+        "interfaces": "\u7f51\u5361\u660e\u7ec6", "summary": "\u6458\u8981",
         "temperature": "\u6e29\u5ea6", "battery": "\u7535\u6c60", "gpu": "GPU", "containers": "\u5bb9\u5668", "host_capabilities": "\u6269\u5c55\u80fd\u529b",
         "charging": "\u5145\u7535\u4e2d", "on_battery": "\u7535\u6c60\u4f9b\u7535", "container_runtime": "\u5bb9\u5668\u8fd0\u884c\u65f6", "stopped_containers": "\u505c\u6b62\u5bb9\u5668", "sensor_count": "\u4f20\u611f\u5668", "deep_host_fallback": "\u65e0\u53ef\u7528\u6269\u5c55\u6307\u6807", "deep_host_metrics": "\u6df1\u5ea6\u4e3b\u673a\u6307\u6807", "gpu_history": "GPU \u8d8b\u52bf", "temperature_history": "\u6e29\u5ea6\u8d8b\u52bf"
     }
@@ -54,6 +55,7 @@ def dashboard_texts(locale: str) -> Dict[str, str]:
         "source_active_provider": "Runtime active provider", "source_default_provider": "Persisted default provider", "source_active_fallback": "Runtime fallback (default provider not set)",
         "hint_default_missing": "`default_provider_id` is empty, so the current model shown here is a runtime fallback instead of a persisted default value.",
         "hint_default_active_mismatch": "The persisted default provider differs from the current active provider. A session-level override or runtime switch may be in effect.",
+        "interfaces": "Interfaces", "summary": "Summary",
         "temperature": "Temperature", "battery": "Battery", "gpu": "GPU", "containers": "Containers", "host_capabilities": "Host Capabilities",
         "charging": "Charging", "on_battery": "On battery", "container_runtime": "Container Runtime", "stopped_containers": "Stopped Containers", "sensor_count": "Sensors", "deep_host_fallback": "No optional host metrics available", "deep_host_metrics": "Deep Host Metrics", "gpu_history": "GPU Trend", "temperature_history": "Temperature Trend"
     }
@@ -201,8 +203,20 @@ def mapping(obj: Any) -> Dict[str, Any]:
     return {}
 
 
-def extract_value(obj: Any, candidates: Iterable[str], default: Any = None) -> Any:
-    data = mapping(obj)
+def extract_value(
+    obj: Any,
+    candidates: Iterable[str],
+    default: Any = None,
+    data: Optional[Dict[str, Any]] = None,
+) -> Any:
+    """Read the first matching field off a row.
+
+    ``mapping()`` serialises Pydantic / SQLModel rows, which is expensive, and
+    a single row is usually queried for several fields in a row. Callers in the
+    hot paths pass an already serialised ``data`` so the row is dumped once.
+    """
+    if data is None:
+        data = mapping(obj)
     for name in candidates:
         if name in data and data[name] is not None:
             return data[name]
@@ -213,15 +227,24 @@ def extract_value(obj: Any, candidates: Iterable[str], default: Any = None) -> A
     return default
 
 
-def extract_number(obj: Any, candidates: Iterable[str], default: float = 0.0) -> float:
+def extract_number(
+    obj: Any,
+    candidates: Iterable[str],
+    default: float = 0.0,
+    data: Optional[Dict[str, Any]] = None,
+) -> float:
     try:
-        return float(extract_value(obj, candidates, default))
+        return float(extract_value(obj, candidates, default, data=data))
     except (TypeError, ValueError):
         return float(default)
 
 
-def extract_datetime(obj: Any, candidates: Iterable[str]) -> Optional[datetime.datetime]:
-    value = extract_value(obj, candidates)
+def extract_datetime(
+    obj: Any,
+    candidates: Iterable[str],
+    data: Optional[Dict[str, Any]] = None,
+) -> Optional[datetime.datetime]:
+    value = extract_value(obj, candidates, data=data)
     if value is None:
         return None
     if isinstance(value, datetime.datetime):
@@ -236,9 +259,14 @@ def extract_datetime(obj: Any, candidates: Iterable[str]) -> Optional[datetime.d
     if not text:
         return None
     try:
-        return datetime.datetime.fromisoformat(text.replace('Z', '+00:00')).replace(tzinfo=None)
+        parsed = datetime.datetime.fromisoformat(text.replace('Z', '+00:00'))
     except Exception:
         return None
+    # Convert to local time rather than dropping the offset, which would shift
+    # the sample into the wrong hour bucket.
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone().replace(tzinfo=None)
+    return parsed
 
 def round_hour(value: datetime.datetime) -> datetime.datetime:
     return value.replace(minute=0, second=0, microsecond=0)
@@ -251,34 +279,78 @@ def build_hour_buckets(hours: int = 24) -> List[datetime.datetime]:
 
 
 def build_line_chart(series: List[Dict[str, Any]]) -> Dict[str, Any]:
-    width, height = 620, 220
-    left, right, top, bottom = 18, 18, 16, 26
-    max_value = max([item.get('value', 0) for item in series] + [1])
+    """Build a time-series line chart with axis labels anchored to their points.
+
+    The axis labels carry their own x coordinate so the template can place them
+    inside the SVG. Laying them out in a separate CSS grid squeezed them into
+    ellipsised stubs such as "06:...".
+    """
+    width, height = 620, 176
+    left, right, top, bottom = 18, 18, 14, 30
+    values = [float(item.get('value', 0) or 0) for item in series]
+    has_data = any(value > 0 for value in values)
+    max_value = max(values + [1.0])
     plot_width, plot_height = width - left - right, height - top - bottom
     points, enriched = [], []
     for idx, item in enumerate(series):
-        ratio = 0.0 if max_value <= 0 else float(item.get('value', 0)) / float(max_value)
+        ratio = 0.0 if max_value <= 0 else float(item.get('value', 0) or 0) / float(max_value)
         x = left if len(series) == 1 else left + plot_width * idx / max(1, len(series) - 1)
         y = top + plot_height * (1 - ratio)
         points.append(f'{x:.1f},{y:.1f}')
-        enriched.append({'x': f'{x:.1f}', 'y': f'{y:.1f}', 'label': item.get('label', ''), 'value': format_full_number(item.get('value', 0))})
+        enriched.append({
+            'x': f'{x:.1f}',
+            'y': f'{y:.1f}',
+            'label': item.get('label', ''),
+            'value': format_full_number(item.get('value', 0)),
+        })
     area_points = []
     if enriched:
         area_points.append(f"{enriched[0]['x']},{height - bottom}")
         area_points.extend(points)
         area_points.append(f"{enriched[-1]['x']},{height - bottom}")
-    interval = max(1, len(series) // 6)
-    ticks = [item.get('label', '') if idx % interval == 0 or idx == len(series) - 1 else '' for idx, item in enumerate(series)]
-    return {'width': width, 'height': height, 'points': ' '.join(points), 'area_points': ' '.join(area_points), 'points_data': enriched, 'ticks': ticks, 'max_value': format_full_number(max_value)}
+
+    # Aim for at most six labels, always keeping the last one.
+    interval = max(1, len(series) // 6) if series else 1
+    tick_data = []
+    for idx, item in enumerate(enriched):
+        if idx % interval == 0 or idx == len(enriched) - 1:
+            label = str(item.get('label') or '')
+            if label:
+                tick_data.append({'x': item['x'], 'label': label})
+
+    return {
+        'width': width,
+        'height': height,
+        'points': ' '.join(points),
+        'area_points': ' '.join(area_points),
+        'points_data': enriched,
+        'tick_data': tick_data,
+        'baseline_y': height - bottom,
+        'plot_left': left,
+        'plot_right': width - right,
+        'has_data': has_data,
+        'max_value': format_full_number(max_value),
+    }
 
 
 def build_bar_chart(series: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    max_value = max([item.get('value', 0) for item in series] + [1])
+    """Build a bar chart, thinning the axis labels so they stay readable."""
+    values = [float(item.get('value', 0) or 0) for item in series]
+    max_value = max(values + [1])
+    has_data = any(value > 0 for value in values)
+    # Keep roughly one label per six bars so they do not collide.
+    step = max(1, len(series) // 6) if series else 1
     rows = []
-    for item in series:
-        value = float(item.get('value', 0))
-        height = max(6, int(round((value / max_value) * 100))) if value > 0 else 6
-        rows.append({'label': item.get('label', ''), 'value': format_full_number(value), 'height': height})
+    for idx, item in enumerate(series):
+        value = float(item.get('value', 0) or 0)
+        height = max(4, int(round((value / max_value) * 100))) if value > 0 else 4
+        show_label = idx % step == 0 or idx == len(series) - 1
+        rows.append({
+            'label': item.get('label', '') if show_label else '',
+            'value': format_full_number(value),
+            'height': height,
+            'has_data': has_data,
+        })
     return rows
 
 
@@ -301,11 +373,20 @@ def downsample_series(series: List[Dict[str, Any]], limit: int = 36) -> List[Dic
 
 
 def build_sparkline_chart(series: List[Dict[str, Any]]) -> Dict[str, Any]:
-    width, height = 260, 92
+    width, height = 260, 78
     left, right, top, bottom = 6, 6, 8, 10
     values = [float(item.get('value', 0) or 0) for item in series]
     if not values:
-        return {'width': width, 'height': height, 'points': '', 'area_points': '', 'start_label': '', 'end_label': ''}
+        return {
+            'width': width,
+            'height': height,
+            'points': '',
+            'area_points': '',
+            'start_label': '',
+            'end_label': '',
+            'has_data': False,
+        }
+    has_data = any(value > 0 for value in values)
     max_value = max(values + [1.0])
     min_value = min(values + [0.0])
     span = max(max_value - min_value, 1.0)
@@ -367,12 +448,17 @@ def build_system_history_panel(
     ]
 
     cards: List[Dict[str, Any]] = []
+    # The tick labels are identical for every metric, so format them once
+    # instead of once per metric per sample.
+    tick_labels = [
+        history_tick_label(float(row.get('timestamp', 0) or 0), hours) for row in samples
+    ]
     for field, label, color, formatter, predicate in metric_defs:
         if not predicate(samples):
             continue
         raw_series = [
-            {'label': history_tick_label(float(row.get('timestamp', 0) or 0), hours), 'value': float(row.get(field, 0) or 0)}
-            for row in samples
+            {'label': tick_labels[index], 'value': float(row.get(field, 0) or 0)}
+            for index, row in enumerate(samples)
         ]
         values = [float(item['value']) for item in raw_series]
         if not values:
@@ -565,11 +651,14 @@ async def collect_astrbot_dashboard_stats(context: Any, hours: int = 24, umo: Op
         for bucket in sorted(message_buckets.keys())
     ]
     message_total_hint = int(live_probe.get('message_total') or live_probe.get('messages') or 0)
-    message_total = max(
-        message_total_hint,
-        sum(item['value'] for item in message_series),
-        sum(platform_ranking.values()),
-    )
+    window_total = sum(item['value'] for item in message_series)
+    ranking_total = sum(platform_ranking.values())
+    if window_total or ranking_total:
+        # The summary card is captioned "last 24 hours", so it must not show
+        # the all-time counter that the live platform stats report.
+        message_total = max(window_total, ranking_total)
+    else:
+        message_total = message_total_hint
     ranking_items = [
         {'name': name, 'value': value}
         for name, value in sorted(platform_ranking.items(), key=lambda item: item[1], reverse=True)[:8]
@@ -596,6 +685,7 @@ async def collect_astrbot_dashboard_stats(context: Any, hours: int = 24, umo: Op
     return {
         **runtime,
         'message_total': int(message_total),
+        'message_total_all_time': int(message_total_hint),
         'today_tokens': int(today_tokens),
         'message_chart': build_line_chart(message_series),
         'platform_ranking': [
@@ -615,6 +705,27 @@ def describe_exception(exc: Exception) -> str:
 
 
 
+def is_signature_type_error(exc: TypeError) -> bool:
+    """Tell a "wrong arguments" TypeError from one raised inside the callee.
+
+    The stats collectors probe a database for whichever method it exposes by
+    catching TypeError and trying the next candidate. A TypeError raised by
+    the method itself is indistinguishable from a signature mismatch, so real
+    bugs inside the database layer were silently swallowed.
+    """
+    message = str(exc)
+    markers = (
+        'unexpected keyword argument',
+        'positional argument',
+        'required positional',
+        'takes no arguments',
+        'got multiple values',
+        'required keyword-only',
+        'argument after',
+    )
+    return any(marker in message for marker in markers)
+
+
 def normalize_row_collection(result: Any) -> List[Any]:
     if result is None:
         return []
@@ -623,6 +734,17 @@ def normalize_row_collection(result: Any) -> List[Any]:
             value = result.get(key)
             if isinstance(value, (list, tuple, set)):
                 return list(value)
+        # A mapping keyed by platform name holds one row per platform. Treating
+        # it as a single row produced an "unknown" platform with a count of 0,
+        # which silently emptied the ranking panel.
+        values = list(result.values())
+        if values and all(isinstance(value, dict) for value in values):
+            rows = []
+            for name, value in values:
+                row = dict(value)
+                row.setdefault('platform_id', name)
+                rows.append(row)
+            return rows
         return [result]
     nested_rows = extract_value(result, ['platform', 'rows', 'items', 'data', 'stats', 'conversations'])
     if isinstance(nested_rows, (list, tuple, set)):
@@ -661,11 +783,11 @@ def normalize_paged_conversations(result: Any) -> Tuple[List[Any], Optional[int]
 
 
 
-def extract_token_usage(obj: Any) -> int:
-    direct = int(extract_number(obj, ['token_usage', 'tokens', 'total_tokens'], 0))
+def extract_token_usage(obj: Any, data: Optional[Dict[str, Any]] = None) -> int:
+    direct = int(extract_number(obj, ['token_usage', 'tokens', 'total_tokens'], 0, data=data))
     if direct > 0:
         return direct
-    usage = extract_value(obj, ['usage'])
+    usage = extract_value(obj, ['usage'], data=data)
     if usage is not None:
         nested_total = int(extract_number(usage, ['total_tokens', 'tokens'], 0))
         if nested_total > 0:
@@ -674,8 +796,8 @@ def extract_token_usage(obj: Any) -> int:
         nested_completion = int(extract_number(usage, ['completion_tokens', 'output_tokens'], 0))
         if nested_prompt > 0 or nested_completion > 0:
             return nested_prompt + nested_completion
-    prompt = int(extract_number(obj, ['prompt_tokens', 'input_tokens'], 0))
-    completion = int(extract_number(obj, ['completion_tokens', 'output_tokens'], 0))
+    prompt = int(extract_number(obj, ['prompt_tokens', 'input_tokens'], 0, data=data))
+    completion = int(extract_number(obj, ['completion_tokens', 'output_tokens'], 0, data=data))
     return prompt + completion
 
 
@@ -713,8 +835,11 @@ async def collect_live_platform_totals(context: Any) -> Tuple[Dict[str, int], Di
                 continue
             try:
                 result = await maybe_await(fn())
-            except TypeError:
-                continue
+            except TypeError as exc:
+                if is_signature_type_error(exc):
+                    continue
+                errors.append(f'{method_name}: {describe_exception(exc)}')
+                break
             except Exception as exc:
                 errors.append(f'{attr_name}: {describe_exception(exc)}')
                 continue
@@ -764,7 +889,10 @@ async def collect_live_platform_totals(context: Any) -> Tuple[Dict[str, int], Di
                 continue
             try:
                 result = await maybe_await(fn(**kwargs))
-            except TypeError:
+            except TypeError as exc:
+                if not is_signature_type_error(exc):
+                    db_errors.append(f'{method_name}: {describe_exception(exc)}')
+                    continue
                 try:
                     result = await maybe_await(fn())
                 except Exception as exc:
@@ -839,29 +967,53 @@ async def collect_platform_history(
         for kwargs in variants:
             try:
                 result = await maybe_await(fn(**kwargs))
-            except TypeError:
-                continue
+            except TypeError as exc:
+                if is_signature_type_error(exc):
+                    continue
+                errors.append(f'{method_name}: {describe_exception(exc)}')
+                break
             except Exception as exc:
                 errors.append(f'{method_name}: {describe_exception(exc)}')
                 break
             rows = normalize_row_collection(result)
             per_platform: Dict[str, List[Any]] = {}
             for row in rows:
-                ts = extract_datetime(row, ['stat_time', 'timestamp', 'created_at', 'time', 'updated_at'])
+                row_data = mapping(row)
+                ts = extract_datetime(row, ['stat_time', 'timestamp', 'created_at', 'time', 'updated_at'], data=row_data)
                 if ts is None or ts < start_time:
                     continue
-                name = str(extract_value(row, ['platform_id', 'platform_name', 'name', 'platform'], 'unknown'))
-                count = max(0.0, extract_number(row, ['message_count', 'count', 'total_count', 'total_messages', 'messages', 'total'], 0))
+                name = str(extract_value(row, ['platform_id', 'platform_name', 'name', 'platform'], 'unknown', data=row_data))
+                count = max(0.0, extract_number(row, ['message_count', 'count', 'total_count', 'total_messages', 'messages', 'total'], 0, data=row_data))
                 per_platform.setdefault(name, []).append((ts, count))
             if not per_platform:
                 continue
             platform_ranking: Dict[str, int] = {}
             for name, series in per_platform.items():
                 series.sort(key=lambda item: item[0])
-                monotonic = sum(1 for index in range(1, len(series)) if series[index][1] >= series[index - 1][1]) >= max(1, len(series) - 2)
+                steps = len(series) - 1
+                non_decreasing = sum(
+                    1 for index in range(1, len(series)) if series[index][1] >= series[index - 1][1]
+                )
+                # Only a series that never really goes down is a cumulative
+                # counter. The old threshold was len(series) - 2, which a single
+                # increasing step was enough to clear, so ordinary per-interval
+                # counts were treated as counters.
+                monotonic = steps >= 2 and non_decreasing >= steps - 1
                 previous, total = None, 0.0
                 for ts, value in series:
-                    delta = max(0.0, value - previous) if previous is not None and monotonic else value
+                    if previous is None:
+                        # The first sample of a cumulative counter is a baseline,
+                        # not a count. Adding it would dump the whole lifetime
+                        # counter into the first hour bucket and flatten the rest
+                        # of the chart against that spike.
+                        previous = value
+                        if not monotonic:
+                            total += value
+                            bucket = round_hour(ts)
+                            if bucket in message_buckets:
+                                message_buckets[bucket] += int(round(value))
+                        continue
+                    delta = max(0.0, value - previous) if monotonic else value
                     previous = value
                     total += delta
                     bucket = round_hour(ts)
@@ -994,8 +1146,11 @@ async def collect_conversation_token_rows(
         for kwargs in first_page_variants:
             try:
                 result = await maybe_await(fn(**kwargs))
-            except TypeError:
-                continue
+            except TypeError as exc:
+                if is_signature_type_error(exc):
+                    continue
+                errors.append(f'{method_name}: {describe_exception(exc)}')
+                break
             except Exception as exc:
                 errors.append(f'{method_name}: {describe_exception(exc)}')
                 break
@@ -1025,7 +1180,8 @@ async def collect_conversation_token_rows(
             if not items:
                 break
             for conv in items:
-                token_usage = extract_token_usage(conv)
+                # Serialise the row once instead of once per field lookup.
+                token_usage = extract_token_usage(conv, data=mapping(conv))
                 updated_at = extract_datetime(conv, ['updated_at', 'created_at', 'timestamp'])
                 if token_usage <= 0 or updated_at is None or updated_at < start_time:
                     continue
@@ -1106,6 +1262,7 @@ def build_stats_diagnostics_payload(stats: Dict[str, Any]) -> Dict[str, Any]:
             'platform_count': stats.get('platform_count', 0),
             'provider_count': stats.get('provider_count', 0),
             'message_total': stats.get('message_total', 0),
+            'message_total_all_time': stats.get('message_total_all_time', 0),
             'today_tokens': stats.get('today_tokens', 0),
         },
         'model_resolution': stats.get('model_resolution', {}),
@@ -1133,6 +1290,13 @@ def resolve_db(context: Any) -> Any:
 
 
 def collect_system_snapshot() -> Dict[str, Any]:
+    """Collect the host identity fields the dashboard shows.
+
+    Only the processor and hostname are consumed downstream, and they are also
+    available from the main collection pass. The previous version additionally
+    called ``psutil.cpu_percent(interval=0.1)``, which blocked the event loop
+    for 100 ms on every render to produce a number nobody read.
+    """
     processor = platform.processor() or 'Unknown CPU'
     if platform.system() == 'Linux':
         try:
@@ -1143,19 +1307,10 @@ def collect_system_snapshot() -> Dict[str, Any]:
                         break
         except Exception:
             pass
-    memory = psutil.virtual_memory()
-    return {'cpu_percent': clamp_percent(psutil.cpu_percent(interval=0.1)), 'memory_percent': clamp_percent(memory.percent), 'memory_used_h': f'{memory.used / 1024 / 1024:.0f} MB', 'memory_total_h': f'{memory.total / 1024 / 1024 / 1024:.1f} GB', 'processor': processor, 'hostname': platform.node(), 'kernel': platform.release()}
+    return {'processor': processor, 'hostname': platform.node(), 'kernel': platform.release()}
 
 def format_duration(seconds: float) -> str:
-    total = max(0, int(seconds))
-    days = total // 86400
-    hours = (total % 86400) // 3600
-    minutes = (total % 3600) // 60
-    if days > 0:
-        return f'{days}d {hours}h {minutes}m'
-    if hours > 0:
-        return f'{hours}h {minutes}m'
-    return f'{minutes}m'
+    return fmt_duration(seconds)
 
 
 def with_ratio(rows: List[Dict[str, Any]], key: str = 'raw') -> List[Dict[str, Any]]:
@@ -1258,6 +1413,10 @@ async def build_dashboard_render_data(
                 build_history_record(sysinfo),
                 retention_hours=history_retention_hours,
                 max_entries=estimate_history_max_entries(history_retention_hours, history_sample_minutes),
+                # Keep the stored series on the configured cadence instead of
+                # the render frequency: every render used to rewrite the whole
+                # history file.
+                dedupe_window_seconds=max(45, history_sample_minutes * 60),
             )
         except Exception:
             pass
@@ -1505,12 +1664,12 @@ async def build_dashboard_render_data(
                 })
             bottom_panel = {
                 'kicker': texts['network'],
-                'title': texts['interfaces'],
+                'title': texts.get('interfaces', 'Interfaces'),
                 'rows': [dict(row, progress_color=bar_colors['network']) for row in with_ratio(raw_rows, 'raw')],
             }
     elif bottom_right_panel == 'summary':
         bottom_panel = {
-            'kicker': texts['summary'],
+            'kicker': texts.get('summary', 'Summary'),
             'title': texts['message_overview'],
             'rows': [
                 {'name': texts['platforms'], 'value': format_full_number(stats.get('platform_count', 0)), 'note': texts['platform_count']},
@@ -1596,7 +1755,7 @@ async def build_dashboard_render_data(
     footer_position = str(cfg.get('footer_position', 'left_bottom'))
     footer_class = 'footer footer-right' if footer_position == 'right_bottom' else 'footer footer-left'
 
-    return {
+    result = {
         'locale': locale,
         'theme': theme,
         'title': title or str(cfg.get('title', texts['default_title'])),
@@ -1630,6 +1789,15 @@ async def build_dashboard_render_data(
         'info_panel_span': span_class,
         'disk_panel_span': span_class,
         'bottom_panel_span': span_class,
+        # The localized labels are spread first: `texts` carries keys such as
+        # "message_total" that would otherwise overwrite the formatted values
+        # computed above.
         **texts,
         **theme_tokens,
     }
+    # Restore the computed values that share a name with a label.
+    result['message_total'] = format_full_number(stats.get('message_total', 0))
+    result['platform_count'] = int(stats.get('platform_count', 0) or 0)
+    result['provider_count'] = int(stats.get('provider_count', 0) or 0)
+    result['plugin_count'] = int(stats.get('plugin_count', 0) or 0)
+    return result

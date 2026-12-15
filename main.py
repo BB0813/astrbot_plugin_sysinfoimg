@@ -613,6 +613,9 @@ class ImgSysInfoPlugin(Star):
             build_history_record(snapshot, timestamp=timestamp),
             retention_hours=int(history_cfg["retention_hours"]),
             max_entries=int(history_cfg["max_entries"]),
+            # Share the configured cadence with the render path so the two
+            # samplers do not each write their own series.
+            dedupe_window_seconds=max(45, int(history_cfg["sample_minutes"]) * 60),
         )
 
     async def _history_loop(self):
