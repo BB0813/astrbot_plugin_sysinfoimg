@@ -247,3 +247,57 @@ class TestPluginLifecycle(unittest.TestCase):
         # No running loop in a plain sync test: the helper must degrade quietly.
         plugin._start_background_tasks()
         self.assertEqual(plugin._background_tasks, [])
+
+
+class TestRuntimeStateLocation(unittest.TestCase):
+    """Runtime state must not be written into the plugin source tree."""
+
+    def test_history_file_lives_in_the_data_dir(self):
+        import history_store
+        self.assertTrue(
+            os.path.dirname(history_store.HISTORY_FILE).endswith(
+                os.path.join("sysinfoimg")
+            ) or os.path.basename(os.path.dirname(history_store.HISTORY_FILE)) == "data",
+            history_store.HISTORY_FILE,
+        )
+
+    def test_legacy_history_file_is_migrated(self):
+        import tempfile
+
+        import utils
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy = os.path.join(tmp, "system_history.json")
+            target = os.path.join(tmp, "data", "system_history.json")
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(legacy, "w", encoding="utf-8") as fh:
+                fh.write('{"samples": []}')
+
+            utils.migrate_runtime_file(legacy, target)
+
+            self.assertFalse(os.path.exists(legacy))
+            self.assertTrue(os.path.exists(target))
+
+    def test_migration_never_overwrites_an_existing_target(self):
+        import tempfile
+
+        import utils
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy = os.path.join(tmp, "legacy.json")
+            target = os.path.join(tmp, "target.json")
+            with open(legacy, "w", encoding="utf-8") as fh:
+                fh.write("old")
+            with open(target, "w", encoding="utf-8") as fh:
+                fh.write("new")
+
+            utils.migrate_runtime_file(legacy, target)
+
+            with open(target, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "new")
+            self.assertTrue(os.path.exists(legacy))
+
+    def test_runtime_files_are_gitignored(self):
+        gitignore = os.path.join(PLUGIN_DIR, ".gitignore")
+        with open(gitignore, encoding="utf-8") as fh:
+            content = fh.read()
+        for pattern in ("system_history.json", "auto_tasks.json", "data/"):
+            self.assertIn(pattern, content)

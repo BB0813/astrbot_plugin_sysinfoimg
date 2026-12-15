@@ -23,6 +23,8 @@ try:
     from . import dashboard_runtime as dashboard_runtime_module
     from .utils import (
         get_messages,
+        get_plugin_data_dir,
+        migrate_runtime_file,
         check_chinese_fonts,
         merge_config,
         resolve_background,
@@ -38,6 +40,8 @@ except ImportError:
     import dashboard_runtime as dashboard_runtime_module
     from utils import (
         get_messages,
+        get_plugin_data_dir,
+        migrate_runtime_file,
         check_chinese_fonts,
         merge_config,
         resolve_background,
@@ -448,6 +452,10 @@ class ImgSysInfoPlugin(Star):
         self.last_run: Dict[str, float] = {}
         self._last_history_sample_at = 0.0
         self._background_tasks: List[asyncio.Task] = []
+        migrate_runtime_file(
+            os.path.join(os.path.dirname(__file__), "auto_tasks.json"),
+            self._tasks_file(),
+        )
         self._load_tasks()
         check_chinese_fonts()
 
@@ -496,9 +504,14 @@ class ImgSysInfoPlugin(Star):
         if exc is not None:
             logger.error(f"Sysinfo background task stopped unexpectedly: {exc}")
 
+    @staticmethod
+    def _tasks_file() -> str:
+        """Path of the persisted scheduler task state."""
+        return os.path.join(get_plugin_data_dir("sysinfoimg"), "auto_tasks.json")
+
     def _load_tasks(self):
         try:
-            path = os.path.join(os.path.dirname(__file__), "auto_tasks.json")
+            path = self._tasks_file()
             self.auto_tasks = {}
             self.last_run = {}
             if os.path.exists(path):
@@ -529,7 +542,7 @@ class ImgSysInfoPlugin(Star):
 
     def _save_tasks(self):
         try:
-            path = os.path.join(os.path.dirname(__file__), "auto_tasks.json")
+            path = self._tasks_file()
             with open(path, "w", encoding="utf-8") as file:
                 json.dump({"tasks": self.auto_tasks, "last_run": self.last_run}, file, indent=2, ensure_ascii=False)
         except Exception as exc:

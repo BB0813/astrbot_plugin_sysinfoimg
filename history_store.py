@@ -4,9 +4,18 @@ import os
 import threading
 from typing import Any, Dict, List, Optional
 
+try:
+    from .utils import get_plugin_data_dir, migrate_runtime_file
+except ImportError:
+    from utils import get_plugin_data_dir, migrate_runtime_file
+
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-HISTORY_FILE = os.path.join(CURRENT_DIR, "system_history.json")
+LEGACY_HISTORY_FILE = os.path.join(CURRENT_DIR, "system_history.json")
+DATA_DIR = get_plugin_data_dir("sysinfoimg")
+HISTORY_FILE = os.path.join(DATA_DIR, "system_history.json")
 HISTORY_LOCK = threading.Lock()
+
+migrate_runtime_file(LEGACY_HISTORY_FILE, HISTORY_FILE)
 
 
 def _safe_float(value: Any, default: float = 0.0) -> float:

@@ -9,6 +9,68 @@ logger = logging.getLogger("astrbot")
 
 _DISTRO_CACHE: Optional[str] = None
 
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+_PLUGIN_DATA_DIR_CACHE: Optional[str] = None
+
+
+def get_plugin_data_dir(plugin_name: str = "sysinfoimg") -> str:
+    """Return a writable directory for this plugin's runtime state.
+
+    AstrBot keeps plugin runtime data under ``<data>/plugin_data/<plugin>/``,
+    which is removed when the plugin is uninstalled. Writing history samples
+    and task state into the plugin source tree instead would leave untracked
+    files behind on every install and, on a checkout, commit host telemetry
+    into version control.
+
+    Falls back to a local ``data/`` directory when AstrBot is not importable
+    (tests, manual runs) or when the AstrBot data directory is not writable.
+    """
+    global _PLUGIN_DATA_DIR_CACHE
+    if _PLUGIN_DATA_DIR_CACHE is not None:
+        return _PLUGIN_DATA_DIR_CACHE
+
+    candidates = []
+    try:
+        from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+        candidates.append(os.path.join(get_astrbot_data_path(), "plugin_data", plugin_name))
+    except Exception:
+        pass
+    candidates.append(os.path.join(CURRENT_DIR, "data"))
+
+    for path in candidates:
+        try:
+            os.makedirs(path, exist_ok=True)
+            probe = os.path.join(path, ".write_probe")
+            with open(probe, "w", encoding="utf-8") as file:
+                file.write("ok")
+            os.remove(probe)
+            _PLUGIN_DATA_DIR_CACHE = path
+            return path
+        except Exception:
+            continue
+
+    _PLUGIN_DATA_DIR_CACHE = CURRENT_DIR
+    return CURRENT_DIR
+
+
+def migrate_runtime_file(legacy_path: str, target_path: str) -> None:
+    """Move a runtime file from the plugin directory into the data directory.
+
+    Older releases stored their runtime files next to the plugin source. The
+    first run after the upgrade moves them over so existing history samples
+    and scheduled tasks are not lost.
+    """
+    if not legacy_path or not target_path:
+        return
+    if os.path.abspath(legacy_path) == os.path.abspath(target_path):
+        return
+    if os.path.exists(target_path) or not os.path.exists(legacy_path):
+        return
+    try:
+        os.replace(legacy_path, target_path)
+    except Exception as exc:
+        logger.warning(f"Could not migrate {legacy_path} to {target_path}: {exc}")
+
 
 def detect_linux_distro() -> str:
     """Detect Linux distribution.
