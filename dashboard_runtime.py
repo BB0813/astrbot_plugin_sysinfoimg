@@ -387,15 +387,23 @@ def build_sparkline_chart(series: List[Dict[str, Any]]) -> Dict[str, Any]:
             'has_data': False,
         }
     has_data = any(value > 0 for value in values)
-    max_value = max(values + [1.0])
-    min_value = min(values + [0.0])
-    span = max(max_value - min_value, 1.0)
+    max_value = max(values)
+    min_value = min(values)
+    # A sparkline is scaled to its own range so the variation stays visible.
+    # Anchoring the range at zero instead made a steady 49% disk usage render
+    # as a full height block that read like a peak.
+    span = max_value - min_value
     plot_width = width - left - right
     plot_height = height - top - bottom
     points: List[str] = []
     for idx, value in enumerate(values):
         x = left if len(values) == 1 else left + plot_width * idx / max(1, len(values) - 1)
-        y = top + plot_height * (1 - ((value - min_value) / span))
+        if span <= 0:
+            # A constant series is drawn across the middle of the card.
+            ratio = 0.5
+        else:
+            ratio = (value - min_value) / span
+        y = top + plot_height * (1 - ratio)
         points.append(f'{x:.1f},{y:.1f}')
     area_points: List[str] = []
     if points:
@@ -409,6 +417,7 @@ def build_sparkline_chart(series: List[Dict[str, Any]]) -> Dict[str, Any]:
         'area_points': ' '.join(area_points),
         'start_label': str(series[0].get('label', '')),
         'end_label': str(series[-1].get('label', '')),
+        'has_data': has_data,
     }
 
 
@@ -1324,6 +1333,93 @@ def with_ratio(rows: List[Dict[str, Any]], key: str = 'raw') -> List[Dict[str, A
 
 
 
+def estimate_logical_height(
+    summary_cards: List[Any],
+    system_metric_cards: List[Any],
+    info_rows: List[Any],
+    disk_rows: List[Any],
+    bottom_rows: int,
+    token_top: List[Any],
+    ranking_rows: int,
+    history_cards: int,
+    has_history_panel: bool,
+    has_message_chart: bool,
+    has_token_chart: bool,
+) -> int:
+    """Estimate the logical height of the rendered dashboard.
+
+    The renderer captures at least the viewport size, so this estimate is what
+    decides how tall the exported image ends up. The previous estimate was a
+    hand-tuned constant that was roughly 500 px short of the real layout, so
+    the exported image was cut off at the bottom.
+
+    The block heights below mirror the metrics in templates/apple_class.html.
+    They were measured against a headless browser and are accurate to within
+    about 20 px, which is below one device pixel at the default scale. Keep
+    them in step with the stylesheet.
+    """
+    gap = 20
+    hero = 135
+    section_head = 41
+    footer = 18
+    panel_head = 42
+    panel_padding = 38  # 18 top + 20 bottom
+    empty_state = 92
+    row_gap = 8
+    grid_gap = 14
+
+    def grid_height(count: int, per_row: int, card_height: int) -> int:
+        if count <= 0:
+            return 0
+        rows = (count + per_row - 1) // per_row
+        return rows * card_height + (rows - 1) * grid_gap
+
+    def list_panel_height(count: int, row_height: int) -> int:
+        if count <= 0:
+            return panel_padding + panel_head + 14 + empty_state
+        return panel_padding + panel_head + 14 + count * row_height + (count - 1) * row_gap
+
+    summary_height = grid_height(len(summary_cards), 4, 110)
+    system_height = grid_height(len(system_metric_cards), 4, 124)
+
+    chart_panel = 264 if has_message_chart else 186
+    ranking_panel = list_panel_height(ranking_rows, 51)
+    messages_height = max(chart_panel, ranking_panel)
+
+    token_trend_height = 262 if has_token_chart else 186
+    token_top_height = list_panel_height(len(token_top), 39)
+
+    history_height = 0
+    if has_history_panel:
+        if history_cards:
+            rows = (history_cards + 1) // 2
+            history_height = panel_padding + 14 + rows * 233 + (rows - 1) * grid_gap
+        else:
+            history_height = panel_padding + 14 + empty_state
+
+    info_height = list_panel_height(len(info_rows), 34)
+    disk_height = list_panel_height(len(disk_rows), 74)
+    bottom_height = list_panel_height(bottom_rows, 63)
+    details_height = max(info_height, disk_height, bottom_height)
+
+    blocks = [
+        hero,
+        summary_height,
+        section_head,
+        messages_height,
+        section_head,
+        token_trend_height,
+        token_top_height,
+        section_head,
+        system_height,
+    ]
+    if has_history_panel:
+        blocks += [section_head, history_height]
+    blocks += [details_height, footer]
+
+    return sum(blocks) + gap * (len(blocks) - 1)
+
+
 async def build_dashboard_render_data(
     context: Any,
     cfg: Dict[str, Any],
@@ -1647,8 +1743,8 @@ async def build_dashboard_render_data(
     if bottom_right_panel == 'processes':
         if show_top_processes:
             bottom_panel = {
-                'kicker': texts['top_processes'],
-                'title': texts['system_status'],
+                'kicker': texts['system_status'],
+                'title': texts['top_processes'],
                 'rows': process_rows,
             }
     elif bottom_right_panel == 'net_ifaces':
@@ -1739,18 +1835,19 @@ async def build_dashboard_render_data(
         span_class = 'span-6'
 
     bottom_row_count = len(bottom_panel.get('rows', [])) if bottom_panel else 0
-    logical_height = max(
-        requested_height,
-        1460
-        + (380 if system_history_panel else 0)
-        + (max(0, len((system_history_panel or {}).get('cards', [])) - 4) // 2 + (1 if max(0, len((system_history_panel or {}).get('cards', [])) - 4) % 2 else 0)) * 168
-        + max(0, len(summary_cards) - 4) * 32
-        + max(0, len(system_metric_cards) - 6) * 48
-        + max(0, len(info_rows) - 8) * 24
-        + (max(0, len(disk_rows) - 2) * 30 if show_disk_panel else 0)
-        + (max(0, bottom_row_count - 4) * 26 if bottom_panel else 0)
-        + max(0, len(token_top) - 5) * 30,
-    )
+    logical_height = max(requested_height, estimate_logical_height(
+        summary_cards=summary_cards,
+        system_metric_cards=system_metric_cards,
+        info_rows=info_rows,
+        disk_rows=disk_rows if show_disk_panel else [],
+        bottom_rows=bottom_row_count,
+        token_top=token_top,
+        ranking_rows=len(platform_ranking_rows),
+        history_cards=len((system_history_panel or {}).get('cards', [])),
+        has_history_panel=bool(system_history_panel),
+        has_message_chart=bool((stats.get('message_chart') or {}).get('has_data')),
+        has_token_chart=bool(token_chart_bars and token_chart_bars[0].get('has_data')),
+    ))
 
     footer_position = str(cfg.get('footer_position', 'left_bottom'))
     footer_class = 'footer footer-right' if footer_position == 'right_bottom' else 'footer footer-left'

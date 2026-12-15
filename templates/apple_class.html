@@ -20,13 +20,19 @@
             --shadow-color: {{ shadow_color }};
             --chart-grid: {{ chart_grid }};
             --font-family: "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "SimHei", "Segoe UI", sans-serif;
+
+            --radius-lg: 18px;
+            --radius-md: 13px;
+            --radius-sm: 9px;
+            --gap-section: 20px;
+            --gap-block: 14px;
+            --hairline: 1px solid var(--border-color);
         }
 
-        * { box-sizing: border-box; font-family: var(--font-family); }
+        * { box-sizing: border-box; font-family: var(--font-family); -webkit-font-smoothing: antialiased; }
         html, body { margin: 0; padding: 0; }
         body {
-            min-height: 100vh;
-            padding: 24px;
+            padding: 22px;
             color: var(--text-primary);
             background: var(--page-bg);
             {% if bg_image %}
@@ -35,13 +41,12 @@
             background-position: center, center;
             background-repeat: no-repeat, no-repeat;
             {% else %}
-            background-image: radial-gradient(circle at top right, rgba(124,108,255,0.20), transparent 24%), radial-gradient(circle at bottom left, rgba(83,122,255,0.12), transparent 28%), linear-gradient(180deg, var(--page-bg), {{ page_bg_end }});
+            background-image: radial-gradient(circle at 88% -6%, {{ accent_glow }}, transparent 34%), radial-gradient(circle at -4% 104%, {{ accent_soft }}, transparent 36%), linear-gradient(180deg, var(--page-bg), {{ page_bg_end }});
             {% endif %}
         }
 
         .page-stage {
             width: calc(var(--page-width) * var(--render-scale));
-            min-height: calc(var(--logical-height) * var(--render-scale));
             margin: 0 auto;
         }
 
@@ -51,146 +56,321 @@
             transform-origin: top left;
             display: flex;
             flex-direction: column;
-            gap: 18px;
+            gap: var(--gap-section);
         }
+
+        /* ---------- Surfaces ---------- */
 
         .panel,
         .metric-card {
             background: var(--surface-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 22px;
-            box-shadow: 0 16px 48px var(--shadow-color);
+            border: var(--hairline);
+            border-radius: var(--radius-lg);
+            box-shadow: 0 12px 34px var(--shadow-color);
         }
 
-        .hero {
-            padding: 24px 26px;
+        .panel {
+            padding: 18px 20px 20px;
             display: flex;
+            flex-direction: column;
+            gap: var(--gap-block);
+            min-width: 0;
+        }
+
+        /* ---------- Header ---------- */
+
+        .hero {
+            padding: 20px 24px;
+            display: flex;
+            flex-direction: row;
             justify-content: space-between;
-            align-items: flex-start;
-            gap: 20px;
+            align-items: center;
+            gap: 24px;
+            background: linear-gradient(135deg, var(--surface-alt), var(--surface-bg) 62%);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .hero::after {
+            content: "";
+            position: absolute;
+            inset: 0 auto 0 0;
+            width: 4px;
+            background: linear-gradient(180deg, var(--accent-color), transparent);
         }
 
         .eyebrow {
-            color: var(--text-muted);
-            font-size: 12px;
-            font-weight: 700;
-            letter-spacing: 0.12em;
+            display: inline-block;
+            color: var(--accent-color);
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0.18em;
             text-transform: uppercase;
-            margin-bottom: 10px;
+            margin-bottom: 9px;
         }
 
-        h1 { margin: 0; font-size: 32px; line-height: 1.12; }
-        .subtitle { margin-top: 8px; color: var(--text-muted); font-size: 15px; line-height: 1.6; }
+        h1 { margin: 0; font-size: 30px; line-height: 1.15; letter-spacing: -0.01em; }
+        .subtitle { margin-top: 7px; color: var(--text-muted); font-size: 14px; line-height: 1.55; }
+
         .hero-time {
             flex-shrink: 0;
-            padding: 10px 14px;
+            padding: 9px 15px;
             border-radius: 999px;
-            border: 1px solid var(--border-color);
-            background: var(--surface-alt);
+            border: var(--hairline);
+            background: var(--surface-bg);
             color: var(--text-muted);
-            font-size: 12px;
-            font-weight: 600;
+            font-size: 13px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
         }
 
-        .summary-grid,
-        .content-grid,
-        .system-grid {
+        /* ---------- Section headings ---------- */
+
+        .section-head {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .section-bar {
+            width: 3px;
+            height: 30px;
+            border-radius: 999px;
+            background: linear-gradient(180deg, var(--accent-color), transparent);
+            flex-shrink: 0;
+        }
+
+        .section-kicker {
+            color: var(--text-muted);
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+        }
+
+        .section-title { margin: 2px 0 0; font-size: 18px; line-height: 1.25; }
+
+        /* ---------- Grids ---------- */
+
+        .grid {
             display: grid;
             grid-template-columns: repeat(12, minmax(0, 1fr));
-            gap: 16px;
+            gap: var(--gap-block);
+            align-items: start;
         }
 
-        .metric-card {
-            grid-column: span 3;
-            padding: 18px 20px;
-            min-height: 132px;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            gap: 12px;
-        }
-
-        .metric-label,
-        .section-kicker,
-        .meta-label,
-        .rank-value,
-        .chart-tick,
-        .footer,
-        .top-note {
-            color: var(--text-muted);
-        }
-
-        .metric-label { font-size: 12px; font-weight: 700; }
-        .metric-value { font-size: 24px; font-weight: 800; line-height: 1.1; }
-        .top-note { font-size: 12px; line-height: 1.5; word-break: break-word; }
-
-        .section-title-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-end;
-            gap: 12px;
-            margin-top: 4px;
-        }
-
-        .section-title { margin: 0; font-size: 19px; }
-        .section-kicker { font-size: 12px; font-weight: 700; }
-
-        .panel { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+        .span-12 { grid-column: span 12; }
         .span-8 { grid-column: span 8; }
         .span-6 { grid-column: span 6; }
         .span-4 { grid-column: span 4; }
-        .span-12 { grid-column: span 12; }
 
-        .chart-shell {
-            border-radius: 18px;
-            background: linear-gradient(180deg, rgba(255,255,255,0.24), rgba(255,255,255,0.08));
-            border: 1px solid rgba(255,255,255,0.28);
-            padding: 14px;
+        .stat-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: var(--gap-block);
         }
 
-        .chart-head {
+        /* ---------- Stat cards ---------- */
+
+        .metric-card {
+            padding: 15px 17px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .metric-card::before {
+            content: "";
+            position: absolute;
+            inset: 0 0 auto 0;
+            height: 2px;
+            background: var(--progress-color, var(--accent-color));
+            opacity: 0.85;
+        }
+
+        .metric-label {
+            color: var(--text-muted);
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+        }
+
+        .metric-value {
+            font-size: 25px;
+            font-weight: 800;
+            line-height: 1.05;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: -0.015em;
+        }
+
+        .top-note {
+            color: var(--text-muted);
+            font-size: 11.5px;
+            line-height: 1.45;
+            word-break: break-word;
+        }
+
+        /* ---------- Progress ---------- */
+
+        .progress {
+            width: 100%;
+            height: 5px;
+            border-radius: 999px;
+            overflow: hidden;
+            background: var(--surface-alt);
+        }
+
+        .progress-fill {
+            height: 100%;
+            border-radius: inherit;
+            background: linear-gradient(90deg, var(--progress-color, var(--accent-color)), #7dd3fc);
+        }
+
+        /* ---------- Panel headers ---------- */
+
+        .panel-head {
             display: flex;
             justify-content: space-between;
-            align-items: baseline;
-            gap: 12px;
-            margin-bottom: 12px;
+            align-items: flex-start;
+            gap: 14px;
         }
 
-        .chart-title { font-size: 15px; font-weight: 700; }
-        .chart-total { font-size: 30px; font-weight: 800; }
-        .line-chart { width: 100%; height: auto; display: block; }
-        .chart-grid-line { stroke: var(--chart-grid); stroke-width: 1; }
-        .chart-area { fill: var(--accent-soft); }
-        .chart-line { fill: none; stroke: var(--accent-color); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-        .chart-point { fill: #fff; stroke: var(--accent-color); stroke-width: 2; }
+        .panel-title { font-size: 15px; font-weight: 700; }
+        .panel-sub { margin-top: 3px; color: var(--text-muted); font-size: 11.5px; }
 
-        .tick-row {
-            display: grid;
-            grid-template-columns: repeat({{ message_chart.ticks|length if message_chart.ticks else 1 }}, minmax(0, 1fr));
+        .panel-total {
+            font-size: 26px;
+            font-weight: 800;
+            line-height: 1;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: -0.02em;
+            white-space: nowrap;
+        }
+
+        /* ---------- Charts ---------- */
+
+        .chart-wrap { margin-top: 2px; }
+        .line-chart { width: 100%; height: auto; display: block; overflow: visible; }
+        .chart-grid-line { stroke: var(--chart-grid); stroke-width: 1; stroke-dasharray: 3 5; }
+        .chart-line { fill: none; stroke: var(--accent-color); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+        .chart-point { fill: var(--surface-bg); stroke: var(--accent-color); stroke-width: 2; }
+        .chart-axis-label { fill: var(--text-muted); font-size: 11px; font-family: var(--font-family); }
+
+        .token-bars {
+            height: 168px;
+            display: flex;
+            align-items: stretch;
             gap: 6px;
         }
 
-        .chart-tick {
-            font-size: 11px;
+        .token-bar-wrap {
+            flex: 1 1 0;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 6px;
+        }
+
+        .token-bar-track {
+            flex: 1 1 auto;
+            min-height: 0;
+            display: flex;
+            align-items: flex-end;
+        }
+
+        .token-bar {
+            width: 100%;
+            border-radius: 5px 5px 2px 2px;
+            background: linear-gradient(180deg, var(--bar-color, var(--accent-color)), transparent);
+            opacity: 0.92;
+        }
+
+        .token-label {
+            height: 14px;
+            text-align: center;
+            font-size: 10.5px;
+            color: var(--text-muted);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+            font-variant-numeric: tabular-nums;
         }
+
+        /* ---------- Lists ---------- */
+
+        .rank-list,
+        .meta-list,
+        .token-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .rank-row {
+            padding: 10px 12px;
+            border-radius: var(--radius-md);
+            background: var(--surface-alt);
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            min-width: 0;
+        }
+
+        .rank-top {
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            align-items: baseline;
+        }
+
+        .rank-name {
+            font-size: 13.5px;
+            font-weight: 700;
+            word-break: break-word;
+            min-width: 0;
+        }
+
+        .rank-value {
+            color: var(--text-muted);
+            font-size: 13px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .meta-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 16px;
+            padding: 8px 11px;
+            border-radius: var(--radius-sm);
+            background: var(--surface-alt);
+        }
+
+        .meta-label { color: var(--text-muted); font-size: 12.5px; white-space: nowrap; }
+        .meta-value { font-size: 13px; font-weight: 700; text-align: right; word-break: break-word; }
+
+        /* ---------- History ---------- */
 
         .history-grid {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 14px;
+            gap: var(--gap-block);
         }
 
         .history-card {
-            padding: 14px;
-            border-radius: 18px;
+            padding: 13px 14px;
+            border-radius: var(--radius-md);
             background: var(--surface-alt);
-            border: 1px solid rgba(255,255,255,0.22);
             display: flex;
             flex-direction: column;
-            gap: 10px;
+            gap: 8px;
+            min-width: 0;
         }
 
         .history-head {
@@ -200,117 +380,64 @@
             gap: 10px;
         }
 
-        .history-name { font-size: 14px; font-weight: 700; }
-        .history-value { font-size: 24px; font-weight: 800; }
+        .history-name { font-size: 13.5px; font-weight: 700; }
+        .history-value { font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; }
         .history-chart { width: 100%; height: auto; display: block; }
-        .history-area { fill: var(--accent-soft); opacity: 0.95; }
-        .history-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+        .history-line { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
         .history-caption {
             display: flex;
             justify-content: space-between;
             gap: 12px;
-            font-size: 12px;
-            color: var(--text-muted);
-            align-items: center;
-        }
-
-        .history-footer {
-            font-size: 12px;
-            color: var(--text-muted);
-        }
-
-        .rank-list,
-        .meta-list,
-        .token-list {
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-        }
-
-        .rank-row,
-        .meta-row {
-            padding: 12px 14px;
-            border-radius: 16px;
-            background: var(--surface-alt);
-            border: 1px solid rgba(255,255,255,0.28);
-        }
-
-        .rank-row { display: flex; flex-direction: column; gap: 8px; }
-        .rank-top,
-        .token-top { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
-        .rank-name,
-        .token-name { font-size: 14px; font-weight: 700; word-break: break-word; }
-
-        .progress {
-            width: 100%;
-            height: 7px;
-            border-radius: 999px;
-            overflow: hidden;
-            background: rgba(99,102,241,0.08);
-        }
-
-        .progress-fill {
-            height: 100%;
-            border-radius: inherit;
-            background: linear-gradient(90deg, var(--progress-color, var(--accent-color)), #7dd3fc);
-        }
-
-        .meta-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            gap: 16px;
-        }
-
-        .meta-value { font-size: 14px; font-weight: 700; text-align: right; word-break: break-word; }
-
-        .token-bars {
-            height: 280px;
-            display: flex;
-            align-items: flex-end;
-            gap: 10px;
-            padding-top: 12px;
-        }
-
-        .token-bar-wrap {
-            flex: 1;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .token-bar {
-            width: 100%;
-            border-radius: 12px 12px 6px 6px;
-            min-height: 6px;
-            background: linear-gradient(180deg, var(--bar-color, rgba(79,70,229,0.72)), rgba(79,70,229,0.26));
-            border: 1px solid rgba(79,70,229,0.20);
-        }
-
-        .token-label {
-            width: 100%;
-            text-align: center;
             font-size: 11px;
             color: var(--text-muted);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            align-items: center;
         }
+
+        /* ---------- Empty state ---------- */
 
         .empty-state {
-            padding: 26px 18px;
-            border-radius: 16px;
-            background: var(--surface-alt);
+            flex: 1 1 auto;
+            min-height: 92px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            border-radius: var(--radius-md);
+            border: 1px dashed var(--border-color);
             color: var(--text-muted);
             text-align: center;
-            font-size: 14px;
+            font-size: 13px;
+            padding: 18px;
         }
 
-        .footer { font-size: 12px; padding: 4px 4px 0; }
-        .footer-left { text-align: left; }
-        .footer-right { text-align: right; }
+        .empty-glyph {
+            width: 26px;
+            height: 26px;
+            border-radius: 8px;
+            border: 2px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            font-weight: 800;
+            opacity: 0.75;
+        }
+
+        /* ---------- Footer ---------- */
+
+        .footer {
+            color: var(--text-muted);
+            font-size: 11.5px;
+            padding: 2px 2px 0;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .footer-left { justify-content: flex-start; }
+        .footer-right { justify-content: flex-end; }
     </style>
 </head>
 <body>
@@ -325,9 +452,9 @@
                 {% if show_time_badge %}<div class="hero-time">{{ timestamp_text }}</div>{% endif %}
             </section>
 
-            <section class="summary-grid">
+            <section class="stat-grid">
                 {% for card in summary_cards %}
-                <article class="metric-card">
+                <article class="metric-card" {% if card.progress_color %}style="--progress-color: {{ card.progress_color }};"{% endif %}>
                     <div class="metric-label">{{ card.label }}</div>
                     <div class="metric-value">{{ card.value }}</div>
                     <div class="top-note">{{ card.note }}</div>
@@ -338,40 +465,54 @@
                 {% endfor %}
             </section>
 
-            <div class="section-title-row">
+            <div class="section-head">
+                <div class="section-bar"></div>
                 <div>
                     <div class="section-kicker">{{ message_overview }}</div>
                     <h2 class="section-title">{{ message_trend }}</h2>
                 </div>
             </div>
 
-            <section class="content-grid">
+            <section class="grid">
                 <article class="panel span-8">
-                    <div class="chart-shell">
-                        <div class="chart-head">
-                            <div>
-                                <div class="chart-title">{{ message_trend }}</div>
-                                <div class="section-kicker">{{ messages_24h }}</div>
-                            </div>
-                            <div class="chart-total">{{ message_total }}</div>
+                    <div class="panel-head">
+                        <div>
+                            <div class="panel-title">{{ message_trend }}</div>
+                            <div class="panel-sub">{{ messages_24h }}</div>
                         </div>
-                        <svg class="line-chart" viewBox="0 0 {{ message_chart.width }} {{ message_chart.height }}" preserveAspectRatio="none">
-                            <line class="chart-grid-line" x1="18" y1="16" x2="18" y2="194"></line>
-                            <line class="chart-grid-line" x1="18" y1="194" x2="602" y2="194"></line>
-                            {% if message_chart.area_points %}<polygon class="chart-area" points="{{ message_chart.area_points }}"></polygon>{% endif %}
-                            {% if message_chart.points %}<polyline class="chart-line" points="{{ message_chart.points }}"></polyline>{% endif %}
-                            {% for point in message_chart.points_data %}<circle class="chart-point" cx="{{ point.x }}" cy="{{ point.y }}" r="3"></circle>{% endfor %}
-                        </svg>
-                        {% if message_chart.ticks %}
-                        <div class="tick-row">{% for tick in message_chart.ticks %}<div class="chart-tick">{{ tick }}</div>{% endfor %}</div>
-                        {% endif %}
+                        <div class="panel-total">{{ message_total }}</div>
                     </div>
+                    {% if message_chart.has_data %}
+                    <div class="chart-wrap">
+                        <svg class="line-chart" viewBox="0 0 {{ message_chart.width }} {{ message_chart.height }}" preserveAspectRatio="none">
+                            <line class="chart-grid-line" x1="{{ message_chart.plot_left }}" y1="14" x2="{{ message_chart.plot_right }}" y2="14"></line>
+                            <line class="chart-grid-line" x1="{{ message_chart.plot_left }}" y1="{{ message_chart.baseline_y }}" x2="{{ message_chart.plot_right }}" y2="{{ message_chart.baseline_y }}"></line>
+                            {% if message_chart.area_points %}<polygon points="{{ message_chart.area_points }}" fill="url(#msgArea)"></polygon>{% endif %}
+                            {% if message_chart.points %}<polyline class="chart-line" points="{{ message_chart.points }}"></polyline>{% endif %}
+                            {% for point in message_chart.points_data %}<circle class="chart-point" cx="{{ point.x }}" cy="{{ point.y }}" r="2.6"></circle>{% endfor %}
+                            {% for tick in message_chart.tick_data %}<text class="chart-axis-label" x="{{ tick.x }}" y="{{ message_chart.height - 8 }}" text-anchor="middle">{{ tick.label }}</text>{% endfor %}
+                            <defs>
+                                <linearGradient id="msgArea" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stop-color="{{ accent_color }}" stop-opacity="0.34"></stop>
+                                    <stop offset="100%" stop-color="{{ accent_color }}" stop-opacity="0"></stop>
+                                </linearGradient>
+                            </defs>
+                        </svg>
+                    </div>
+                    {% else %}
+                    <div class="empty-state">
+                        <div class="empty-glyph">—</div>
+                        <div>{{ no_data }}</div>
+                    </div>
+                    {% endif %}
                 </article>
 
                 <article class="panel span-4">
-                    <div>
-                        <div class="section-kicker">{{ message_overview }}</div>
-                        <h2 class="section-title">{{ platform_ranking }}</h2>
+                    <div class="panel-head">
+                        <div>
+                            <div class="panel-title">{{ platform_ranking }}</div>
+                            <div class="panel-sub">{{ message_overview }}</div>
+                        </div>
                     </div>
                     {% if platform_ranking_rows %}
                     <div class="rank-list">
@@ -386,76 +527,86 @@
                         {% endfor %}
                     </div>
                     {% else %}
-                    <div class="empty-state">{{ no_data }}</div>
+                    <div class="empty-state">
+                        <div class="empty-glyph">—</div>
+                        <div>{{ no_data }}</div>
+                    </div>
                     {% endif %}
                 </article>
             </section>
 
-            <div class="section-title-row">
+            <div class="section-head">
+                <div class="section-bar"></div>
                 <div>
                     <div class="section-kicker">{{ model_usage }}</div>
                     <h2 class="section-title">{{ token_trend }}</h2>
                 </div>
             </div>
 
-            <section class="content-grid">
-                <article class="panel span-12">
-                    <div class="chart-shell">
-                        <div class="chart-head">
-                            <div>
-                                <div class="chart-title">{{ token_trend }}</div>
-                                <div class="section-kicker">{{ tokens_24h }}</div>
-                            </div>
-                            <div class="chart-total">{{ token_total }}</div>
-                        </div>
-                        {% if token_chart_bars %}
-                        <div class="token-bars">
-                            {% for bar in token_chart_bars %}
-                            <div class="token-bar-wrap">
-                                <div class="token-bar" style="height: {{ bar.height }}%; --bar-color: {{ bar.color or accent_color }};"></div>
-                                <div class="token-label">{{ bar.label }}</div>
-                            </div>
-                            {% endfor %}
-                        </div>
-                        {% else %}
-                        <div class="empty-state">{{ no_data }}</div>
-                        {% endif %}
+            <section class="panel">
+                <div class="panel-head">
+                    <div>
+                        <div class="panel-title">{{ token_trend }}</div>
+                        <div class="panel-sub">{{ tokens_24h }}</div>
                     </div>
-                </article>
+                    <div class="panel-total">{{ token_total }}</div>
+                </div>
+                {% if token_chart_bars and token_chart_bars[0].has_data %}
+                <div class="token-bars">
+                    {% for bar in token_chart_bars %}
+                    <div class="token-bar-wrap">
+                        <div class="token-bar-track">
+                            <div class="token-bar" style="height: {{ bar.height }}%; --bar-color: {{ bar.color or accent_color }};"></div>
+                        </div>
+                        <div class="token-label">{{ bar.label }}</div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="empty-state">
+                    <div class="empty-glyph">—</div>
+                    <div>{{ no_data }}</div>
+                </div>
+                {% endif %}
             </section>
 
-            <section class="panel span-12">
-                <div>
-                    <div class="section-kicker">{{ model_usage }}</div>
-                    <h2 class="section-title">{{ recent_tokens }}</h2>
+            <section class="panel">
+                <div class="panel-head">
+                    <div>
+                        <div class="panel-title">{{ recent_tokens }}</div>
+                        <div class="panel-sub">{{ tokens_24h }}</div>
+                    </div>
                 </div>
                 {% if token_top %}
                 <div class="token-list">
                     {% for row in token_top %}
                     <div class="rank-row">
-                        <div class="token-top">
-                            <div class="token-name">{{ row.name }}</div>
+                        <div class="rank-top">
+                            <div class="rank-name">{{ row.name }}</div>
                             <div class="rank-value">{{ row.value }}</div>
                         </div>
-                        <div class="progress"><div class="progress-fill" style="width: {{ row.ratio }}%; --progress-color: {{ row.progress_color or accent_color }};"></div></div>
                     </div>
                     {% endfor %}
                 </div>
                 {% else %}
-                <div class="empty-state">{{ no_data }}</div>
+                <div class="empty-state">
+                    <div class="empty-glyph">—</div>
+                    <div>{{ no_data }}</div>
+                </div>
                 {% endif %}
             </section>
 
-            <div class="section-title-row">
+            <div class="section-head">
+                <div class="section-bar"></div>
                 <div>
                     <div class="section-kicker">{{ system_status }}</div>
                     <h2 class="section-title">{{ basic_info }}</h2>
                 </div>
             </div>
 
-            <section class="summary-grid">
+            <section class="stat-grid">
                 {% for card in system_metric_cards %}
-                <article class="metric-card">
+                <article class="metric-card" {% if card.progress_color %}style="--progress-color: {{ card.progress_color }};"{% endif %}>
                     <div class="metric-label">{{ card.label }}</div>
                     <div class="metric-value">{{ card.value }}</div>
                     <div class="top-note">{{ card.note }}</div>
@@ -467,11 +618,15 @@
             </section>
 
             {% if system_history_panel %}
-            <section class="panel span-12">
+            <div class="section-head">
+                <div class="section-bar"></div>
                 <div>
                     <div class="section-kicker">{{ system_history_panel.kicker }}</div>
                     <h2 class="section-title">{{ system_history_panel.title }}</h2>
                 </div>
+            </div>
+
+            <section class="panel">
                 {% if system_history_panel.cards %}
                 <div class="history-grid">
                     {% for card in system_history_panel.cards %}
@@ -480,30 +635,44 @@
                             <div class="history-name">{{ card.label }}</div>
                             <div class="history-value">{{ card.value }}</div>
                         </div>
+                        {% if card.chart.has_data %}
                         <svg class="history-chart" viewBox="0 0 {{ card.chart.width }} {{ card.chart.height }}" preserveAspectRatio="none">
-                            {% if card.chart.area_points %}<polygon class="history-area" points="{{ card.chart.area_points }}"></polygon>{% endif %}
+                            {% if card.chart.area_points %}<polygon points="{{ card.chart.area_points }}" fill="url(#histArea{{ loop.index }})" opacity="0.9"></polygon>{% endif %}
                             {% if card.chart.points %}<polyline class="history-line" style="stroke: {{ card.progress_color or accent_color }};" points="{{ card.chart.points }}"></polyline>{% endif %}
+                            <defs>
+                                <linearGradient id="histArea{{ loop.index }}" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stop-color="{{ card.progress_color or accent_color }}" stop-opacity="0.20"></stop>
+                                    <stop offset="100%" stop-color="{{ card.progress_color or accent_color }}" stop-opacity="0"></stop>
+                                </linearGradient>
+                            </defs>
                         </svg>
+                        {% endif %}
                         <div class="history-caption">
                             <span>{{ card.note }}</span>
                             <span>{{ card.window_label }}</span>
                         </div>
-                        {% if card.footer %}<div class="history-footer">{{ card.footer }}</div>{% endif %}
+                        {% if card.footer %}<div class="history-caption"><span>{{ card.footer }}</span></div>{% endif %}
                     </article>
                     {% endfor %}
                 </div>
                 {% else %}
-                <div class="empty-state">{{ system_history_panel.empty_text }}</div>
+                <div class="empty-state">
+                    <div class="empty-glyph">—</div>
+                    <div>{{ system_history_panel.empty_text }}</div>
+                </div>
                 {% endif %}
             </section>
             {% endif %}
 
-            <section class="system-grid">
+            <section class="grid">
                 <article class="panel {{ info_panel_span }}">
-                    <div>
-                        <div class="section-kicker">{{ basic_info }}</div>
-                        <h2 class="section-title">{{ system_status }}</h2>
+                    <div class="panel-head">
+                        <div>
+                            <div class="panel-title">{{ basic_info }}</div>
+                            <div class="panel-sub">{{ system_status }}</div>
+                        </div>
                     </div>
+                    {% if info_rows %}
                     <div class="meta-list">
                         {% for row in info_rows %}
                         <div class="meta-row">
@@ -512,19 +681,33 @@
                         </div>
                         {% endfor %}
                     </div>
+                    {% else %}
+                    <div class="empty-state">
+                        <div class="empty-glyph">—</div>
+                        <div>{{ no_data }}</div>
+                    </div>
+                    {% endif %}
                 </article>
 
                 {% if show_disk_panel %}
                 <article class="panel {{ disk_panel_span }}">
-                    <div>
-                        <div class="section-kicker">{{ disk }}</div>
-                        <h2 class="section-title">{{ disk_usage }}</h2>
+                    <div class="panel-head">
+                        <div>
+                            <div class="panel-title">{{ disk_usage }}</div>
+                            <div class="panel-sub">{{ disk }}</div>
+                        </div>
                     </div>
                     {% if disk_rows %}
                     <div class="rank-list">
                         {% for row in disk_rows %}
                         {% if row.is_placeholder %}
-                        <div class="empty-state">{{ row.name }}{% if row.note %} / {{ row.note }}{% endif %}</div>
+                        <div class="rank-row">
+                            <div class="rank-top">
+                                <div class="rank-name">{{ row.name }}</div>
+                                <div class="rank-value">—</div>
+                            </div>
+                            {% if row.note %}<div class="top-note">{{ row.note }}</div>{% endif %}
+                        </div>
                         {% else %}
                         <div class="rank-row">
                             <div class="rank-top">
@@ -538,23 +721,28 @@
                         {% endfor %}
                     </div>
                     {% else %}
-                    <div class="empty-state">{{ no_partitions }}</div>
+                    <div class="empty-state">
+                        <div class="empty-glyph">—</div>
+                        <div>{{ no_partitions }}</div>
+                    </div>
                     {% endif %}
                 </article>
                 {% endif %}
 
                 {% if bottom_panel %}
                 <article class="panel {{ bottom_panel_span }}">
-                    <div>
-                        <div class="section-kicker">{{ bottom_panel.kicker }}</div>
-                        <h2 class="section-title">{{ bottom_panel.title }}</h2>
+                    <div class="panel-head">
+                        <div>
+                            <div class="panel-title">{{ bottom_panel.title }}</div>
+                            <div class="panel-sub">{{ bottom_panel.kicker }}</div>
+                        </div>
                     </div>
                     {% if bottom_panel.rows %}
-                    <div class="token-list">
+                    <div class="rank-list">
                         {% for row in bottom_panel.rows %}
                         <div class="rank-row">
-                            <div class="token-top">
-                                <div class="token-name">{{ row.name }}</div>
+                            <div class="rank-top">
+                                <div class="rank-name">{{ row.name }}</div>
                                 <div class="rank-value">{{ row.value }}</div>
                             </div>
                             {% if row.note %}<div class="top-note">{{ row.note }}</div>{% endif %}
@@ -563,13 +751,16 @@
                         {% endfor %}
                     </div>
                     {% else %}
-                    <div class="empty-state">{{ no_data }}</div>
+                    <div class="empty-state">
+                        <div class="empty-glyph">—</div>
+                        <div>{{ no_data }}</div>
+                    </div>
                     {% endif %}
                 </article>
                 {% endif %}
             </section>
 
-            <div class="{{ footer_class }}">{{ footer_text }} / {{ generated }} {{ generated_text }}</div>
+            <div class="{{ footer_class }}">{{ footer_text }} · {{ generated }} {{ generated_text }}</div>
         </main>
     </div>
 </body>
