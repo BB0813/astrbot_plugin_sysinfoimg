@@ -36,6 +36,30 @@
     ],
     "default": "single"
   },
+  "show_astrbot_stats": {
+    "description": "显示 AstrBot 统计版块（平台、消息、Token）",
+    "type": "bool",
+    "default": true
+  },
+  "show_system_metrics": {
+    "description": "显示系统状态版块（CPU、内存、磁盘、历史趋势、明细）",
+    "type": "bool",
+    "default": true
+  },
+  "show_token_top": {
+    "description": "显示 Token Top 榜单；关闭可让单图更短",
+    "type": "bool",
+    "default": true
+  },
+  "density": {
+    "description": "排版密度：normal 常规、compact 紧凑",
+    "type": "string",
+    "options": [
+      "normal",
+      "compact"
+    ],
+    "default": "normal"
+  },
   "background_mode": {
     "description": "背景类型",
     "type": "string",

@@ -68,6 +68,10 @@ This plugin renders a portrait dashboard image for chat sharing and focuses on t
 | `profile` | `default` | 预设档位：`default` / `chat` / `personal` / `lightweight` | Preset profile |
 | `layout` | `vertical` | 布局预设：`vertical` / `horizontal` / `compact` / `system_only` / `astrbot_only` | Layout preset |
 | `output_mode` | `single` | 输出模式：`single` 单图 / `split` 拆成两张 | Output mode: `single` or `split` |
+| `density` | `normal` | 排版密度：`normal` / `compact` | Density: `normal` or `compact` |
+| `show_astrbot_stats` | `true` | 显示 AstrBot 统计版块 | Show the AstrBot statistics section |
+| `show_system_metrics` | `true` | 显示系统状态版块 | Show the system status section |
+| `show_token_top` | `true` | 显示 Token Top 榜单 | Show the token top list |
 | `background_mode` | `none` | 背景模式：`none` / `url` / `file` | Background mode: `none` / `url` / `file` |
 | `show_cpu` | `true` | 显示 CPU 卡片 | Show CPU card |
 | `show_memory` | `true` | 显示内存卡片 | Show memory card |
@@ -126,6 +130,22 @@ A profile or layout can also be picked straight from the command: `/sysinfo chat
   Switch from the command: `/sysinfo split`, `/sysinfo single`.
 - `/sysinfo_history` 始终输出单图；告警附带的快照固定为系统状态图。  
   `/sysinfo_history` always renders one image; the alert snapshot always shows the system status only.
+
+### 单图瘦身 / Shorter Single Image
+
+不想拆成两张图时，可以这样让单张图更短：  
+When a split is not wanted, these shorten the single image:
+
+- `profile: chat`：紧凑排版 + 2× 渲染 + 隐藏历史趋势与 Token Top  
+  `profile: chat`: compact spacing, 2x render, no history trend or token top
+- `layout: compact` 或 `density: compact`：只收紧间距  
+  `layout: compact` or `density: compact`: tightens the spacing only
+- `show_token_top: false`：去掉 Token Top 10 列表  
+  `show_token_top: false`: drop the token top 10 list
+- `show_astrbot_stats: false` / `show_system_metrics: false`：只保留一类内容  
+  keep only one group of sections
+- `render_scale: 2`：像素尺寸与文件体积一起减半  
+  `render_scale: 2`: halves the pixel size and file size too
 
 ## 告警 / Alerts
 

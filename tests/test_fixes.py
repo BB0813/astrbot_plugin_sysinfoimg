@@ -547,3 +547,38 @@ class TestSplitOutput(unittest.TestCase):
         finally:
             dashboard_runtime.append_history_sample = original
         self.assertEqual(calls, [])
+
+
+class TestSectionToggles(unittest.TestCase):
+    """The section toggles exposed in the schema."""
+
+    def _resolve(self, **overrides):
+        import dashboard_runtime
+        base = {"width": 960, "height": 1760, "render_scale": 3, "top_n": 10, "locale": "zh"}
+        base.update(overrides)
+        return dashboard_runtime.resolve_presentation(base)
+
+    def test_defaults_show_everything(self):
+        result = self._resolve()
+        self.assertTrue(result["show_astrbot_stats"])
+        self.assertTrue(result["show_system_metrics"])
+        self.assertTrue(result["show_token_top"])
+        self.assertEqual(result["density"], "normal")
+
+    def test_token_top_can_be_hidden(self):
+        result = self._resolve(show_token_top=False)
+        self.assertFalse(result["show_token_top"])
+
+    def test_sections_can_be_hidden(self):
+        self.assertFalse(self._resolve(show_astrbot_stats=False)["show_astrbot_stats"])
+        self.assertFalse(self._resolve(show_system_metrics=False)["show_system_metrics"])
+
+    def test_density_can_be_compact(self):
+        self.assertEqual(self._resolve(density="compact")["density"], "compact")
+
+    def test_schema_declares_the_toggles(self):
+        import json
+        with open(os.path.join(PLUGIN_DIR, "_conf_schema.json"), encoding="utf-8") as fh:
+            schema = json.load(fh)
+        for key in ("output_mode", "density", "show_astrbot_stats", "show_system_metrics", "show_token_top"):
+            self.assertIn(key, schema)
