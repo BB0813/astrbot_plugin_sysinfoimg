@@ -493,8 +493,8 @@
             </section>
 
             <div class="columns">
+                {% if show_astrbot_stats %}
                 <div class="column column-astrbot">
-                    {% if show_astrbot_stats %}
                     <section class="stat-grid">
                         {% for card in summary_cards %}
                         <article class="metric-card" {% if card.progress_color %}style="--progress-color: {{ card.progress_color }};"{% endif %}>
@@ -641,11 +641,11 @@
                     </section>
             {% endif %}
 
-                    {% endif %}
                 </div>
+                {% endif %}
 
+                {% if show_system_metrics %}
                 <div class="column column-system">
-                    {% if show_system_metrics %}
                     <div class="section-head">
                         <div class="section-bar"></div>
                         <div>
@@ -815,8 +815,8 @@
                         {% endif %}
                     </section>
 
-                    {% endif %}
                 </div>
+                {% endif %}
             </div>
 
             <div class="{{ footer_class }}">{{ footer_text }} · {{ generated }} {{ generated_text }}</div>

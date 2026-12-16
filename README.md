@@ -15,6 +15,8 @@
 | 聊天 `chat` | ![聊天档位](docs/samples/dashboard-chat.jpg) |
 | 横版 `horizontal` | ![横版布局](docs/samples/dashboard-horizontal.jpg) |
 | 浅色 `light_card` | ![浅色主题](docs/samples/dashboard-light.jpg) |
+| 拆分 · AstrBot 统计 `split` | ![拆分 AstrBot 统计](docs/samples/dashboard-split-astrbot.jpg) |
+| 拆分 · 系统状态 `split` | ![拆分系统状态](docs/samples/dashboard-split-system.jpg) |
 
 ## 概述 / Overview
 
@@ -65,6 +67,7 @@ This plugin renders a portrait dashboard image for chat sharing and focuses on t
 | `locale` | `zh` | 界面语言，同时作用于图片与指令回复 | Interface language, applied to both the image and the command replies |
 | `profile` | `default` | 预设档位：`default` / `chat` / `personal` / `lightweight` | Preset profile |
 | `layout` | `vertical` | 布局预设：`vertical` / `horizontal` / `compact` / `system_only` / `astrbot_only` | Layout preset |
+| `output_mode` | `single` | 输出模式：`single` 单图 / `split` 拆成两张 | Output mode: `single` or `split` |
 | `background_mode` | `none` | 背景模式：`none` / `url` / `file` | Background mode: `none` / `url` / `file` |
 | `show_cpu` | `true` | 显示 CPU 卡片 | Show CPU card |
 | `show_memory` | `true` | 显示内存卡片 | Show memory card |
@@ -109,6 +112,20 @@ This plugin renders a portrait dashboard image for chat sharing and focuses on t
 
 也可以直接在指令里切换档位或布局，例如 `/sysinfo chat`、`/sysinfo horizontal`；其余参数仍然会作为图片标题。  
 A profile or layout can also be picked straight from the command: `/sysinfo chat`, `/sysinfo horizontal`. Any other argument is still used as the image title.
+
+## 多图输出 / Split Output
+
+`output_mode` 决定输出一张图还是两张图。单张看板在聊天里太长时，设为 `split` 会拆成「AstrBot 统计」与「系统状态」两张，在同一条消息里发送。  
+`output_mode` decides between one image and two. When a single dashboard is too tall for chat, set it to `split` to send "AstrBot Stats" and "System Status" as two images in one message.
+
+- `single`（默认）：一张完整看板。  
+  `single` (default): one complete dashboard.
+- `split`：两张图，各自按内容高度裁剪，不再有很长的空白。  
+  `split`: two images, each sized to its own content.
+- 指令里可直接切换：`/sysinfo split`、`/sysinfo single`。  
+  Switch from the command: `/sysinfo split`, `/sysinfo single`.
+- `/sysinfo_history` 始终输出单图；告警附带的快照固定为系统状态图。  
+  `/sysinfo_history` always renders one image; the alert snapshot always shows the system status only.
 
 ## 告警 / Alerts
 

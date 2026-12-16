@@ -1610,8 +1610,9 @@ def estimate_logical_height(
             return 0
         return sum(blocks) + gap * (len(blocks) - 1)
 
-    # hero, one gap, the two columns with a gap between them, one gap, footer
-    body_height = column_height(astrbot_blocks) + gap + column_height(system_blocks)
+    # hero, one gap, the rendered columns, one gap, footer
+    columns = [column_height(blocks) for blocks in (astrbot_blocks, system_blocks) if blocks]
+    body_height = sum(columns) + gap * max(0, len(columns) - 1)
     return int(metrics["hero"] + gap + body_height + gap + 18)
 
 
@@ -1629,7 +1630,9 @@ async def build_dashboard_render_data(
     theme = str(cfg.get('theme', 'custom_dashboard'))
     logical_width = max(960, int(cfg.get('width', 960)))
     render_scale = max(1, int(cfg.get('render_scale', 3)))
-    requested_height = max(1560, int(cfg.get('height', 1760)))
+    # The configured height is a lower bound. Split parts set it to 0 so each
+    # image is exactly as tall as its content.
+    requested_height = max(0, int(cfg.get('height', 1760) or 0))
     texts = dashboard_texts(locale)
     texts.setdefault('system_history', '系统历史趋势' if locale == 'zh' else 'System History')
     texts.setdefault('history_sampling', '历史采样' if locale == 'zh' else 'History Sampling')
@@ -1683,6 +1686,18 @@ async def build_dashboard_render_data(
     show_astrbot_stats = presentation["show_astrbot_stats"]
     show_system_metrics = presentation["show_system_metrics"]
     show_token_top = presentation["show_token_top"]
+
+    if not show_system_metrics:
+        # Nothing in the system section is rendered. Skip the host probes so
+        # the AstrBot-only part of a split render does not pay the sampling
+        # window or append an empty sample to the history.
+        show_cpu = show_memory = show_swap = show_disk = show_network = False
+        show_disk_total = False
+        show_top_processes = False
+        show_system_history_panel = False
+        enable_system_history = False
+        enable_deep_host_metrics = False
+        show_battery_card = show_temperature_card = show_gpu_card = show_container_card = False
 
     if show_astrbot_stats:
         stats = await collect_astrbot_dashboard_stats(context, hours=24, umo=umo)

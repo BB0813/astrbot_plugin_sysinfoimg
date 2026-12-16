@@ -440,3 +440,110 @@ class TestSparklineSingleSample(unittest.TestCase):
         self.assertFalse(chart["has_data"])
         self.assertIsNone(chart["single_point"])
         self.assertEqual(chart["point_count"], 0)
+
+
+class TestSplitOutput(unittest.TestCase):
+    """output_mode=split renders the AstrBot stats and system status as two images."""
+
+    def _plugin(self):
+        from astrbot.api.star import Context
+
+        class FakeContext(Context):
+            def __init__(self):
+                self.sent = []
+
+            def get_config(self, umo=None):
+                return {}
+
+            def get_all_stars(self):
+                return []
+
+            async def send_message(self, umo, chain):
+                self.sent.append(chain)
+
+        return main.ImgSysInfoPlugin(FakeContext(), {})
+
+    def test_single_mode_renders_once(self):
+        import asyncio
+        plugin = self._plugin()
+        calls = []
+
+        async def fake_render(cfg, title="", umo=""):
+            calls.append((dict(cfg), title))
+            return "url://1"
+
+        plugin.render_dashboard = fake_render
+        urls = asyncio.run(plugin.render_dashboard_parts({"output_mode": "single"}, title="T", umo="x"))
+        self.assertEqual(urls, ["url://1"])
+        self.assertEqual(len(calls), 1)
+
+    def test_split_mode_renders_two_sections(self):
+        import asyncio
+        plugin = self._plugin()
+        calls = []
+
+        async def fake_render(cfg, title="", umo=""):
+            calls.append((dict(cfg), title))
+            return f"url://{len(calls)}"
+
+        plugin.render_dashboard = fake_render
+        urls = asyncio.run(plugin.render_dashboard_parts({"output_mode": "split", "locale": "zh"}, umo="x"))
+        self.assertEqual(urls, ["url://1", "url://2"])
+        self.assertEqual(len(calls), 2)
+        first_cfg, first_title = calls[0]
+        second_cfg, second_title = calls[1]
+        self.assertFalse(first_cfg["show_system_metrics"])
+        self.assertFalse(second_cfg["show_astrbot_stats"])
+        self.assertEqual(first_title, "AstrBot 统计")
+        self.assertEqual(second_title, "系统状态")
+
+    def test_split_mode_keeps_a_user_title(self):
+        import asyncio
+        plugin = self._plugin()
+        titles = []
+
+        async def fake_render(cfg, title="", umo=""):
+            titles.append(title)
+            return "url://x"
+
+        plugin.render_dashboard = fake_render
+        asyncio.run(plugin.render_dashboard_parts({"output_mode": "split"}, title="我的标题", umo="x"))
+        self.assertEqual(titles, ["我的标题", "我的标题"])
+
+    def test_chain_sends_every_image(self):
+        import asyncio
+        plugin = self._plugin()
+        sent = asyncio.run(plugin._send_scheduler_chain("umo", text="hi", image_urls=["https://a/1.jpg", "https://a/2.jpg"]))
+        self.assertTrue(sent)
+        self.assertEqual(len(plugin.context.sent), 1)
+        chain = plugin.context.sent[0]
+        self.assertEqual(len(chain), 3)  # Plain + 2 Images
+
+    def test_split_alias_resolves(self):
+        split = main.ImgSysInfoPlugin._split_scene_argument
+        self.assertEqual(split("split"), ("", {"output_mode": "split"}))
+        self.assertEqual(split("single"), ("", {"output_mode": "single"}))
+
+    def test_hidden_system_section_skips_history_append(self):
+        import dashboard_runtime
+        import asyncio
+
+        calls = []
+        original = dashboard_runtime.append_history_sample
+        dashboard_runtime.append_history_sample = lambda *a, **k: calls.append(a)
+        try:
+            class C:
+                astrbot_config_mgr = None
+
+                def get_all_stars(self):
+                    return []
+
+                def get_config(self, umo=None):
+                    return {}
+
+            asyncio.run(dashboard_runtime.build_dashboard_render_data(
+                C(), {"show_system_metrics": False, "locale": "zh"}, title="T", umo="x"
+            ))
+        finally:
+            dashboard_runtime.append_history_sample = original
+        self.assertEqual(calls, [])

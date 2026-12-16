@@ -702,13 +702,17 @@ class ImgSysInfoPlugin(Star):
                 logger.error(f"History loop error: {exc}")
             await asyncio.sleep(30)
 
-    async def _send_scheduler_chain(self, umo: Any, text: str = "", image_url: str = ""):
+    async def _send_scheduler_chain(self, umo: Any, text: str = "", image_url: str = "", image_urls: Optional[List[str]] = None):
         chain = []
         if text:
             chain.append(Plain(text=text))
-        image_component = _image_component_from_render_url(image_url)
-        if image_component is not None:
-            chain.append(image_component)
+        urls = list(image_urls or [])
+        if image_url:
+            urls.insert(0, image_url)
+        for url in urls:
+            image_component = _image_component_from_render_url(url)
+            if image_component is not None:
+                chain.append(image_component)
         if not chain:
             return False
         await self.context.send_message(umo, chain)
@@ -755,6 +759,34 @@ class ImgSysInfoPlugin(Star):
         umo = str(event_or_umo.unified_msg_origin) if hasattr(event_or_umo, "unified_msg_origin") else str(event_or_umo)
         return await self.render_dashboard(cfg, title=title, umo=umo)
 
+    async def get_sysinfo_urls(self, event_or_umo, title: str = "", command_params: Optional[Dict[str, Any]] = None) -> List[str]:
+        cfg = self._get_cfg(event_or_umo, command_params=command_params)
+        umo = str(event_or_umo.unified_msg_origin) if hasattr(event_or_umo, "unified_msg_origin") else str(event_or_umo)
+        return await self.render_dashboard_parts(cfg, title=title, umo=umo)
+
+    async def render_dashboard_parts(self, cfg: Dict[str, Any], title: str = "", umo: str = "") -> List[str]:
+        """Render the dashboard, splitting it into two images when configured.
+
+        ``output_mode="split"`` renders the AstrBot statistics and the system
+        status as two images so a long dashboard can be sent as two readable
+        pictures instead of one very tall one.
+        """
+        mode = str(cfg.get("output_mode", "single") or "single").strip().lower()
+        if mode != "split":
+            url = await self.render_dashboard(cfg, title=title, umo=umo)
+            return [url] if url else []
+        messages = get_messages(str(cfg.get("locale", "zh")))
+        sections = (
+            ({**cfg, "show_system_metrics": False, "height": 0}, messages["split_title_astrbot"]),
+            ({**cfg, "show_astrbot_stats": False, "height": 0}, messages["split_title_system"]),
+        )
+        urls: List[str] = []
+        for section_cfg, default_title in sections:
+            url = await self.render_dashboard(section_cfg, title=title or default_title, umo=umo)
+            if url:
+                urls.append(url)
+        return urls
+
     async def render_dashboard(self, cfg: Dict[str, Any], title: str = "", umo: str = "") -> str:
         """Render the dashboard with an explicit configuration."""
         bg_image, background_fit_css = resolve_background(
@@ -790,11 +822,22 @@ class ImgSysInfoPlugin(Star):
         )
 
     async def _handle_sysinfo(self, event: AstrMessageEvent, title: str = "", command_params: Optional[Dict[str, Any]] = None):
-        url = await self.get_sysinfo_url(event, title, command_params=command_params)
-        if url:
-            yield event.image_result(url)
-        else:
+        urls = await self.get_sysinfo_urls(event, title, command_params=command_params)
+        if not urls:
             yield event.plain_result(self._messages(event)["render_failed"])
+            return
+        if len(urls) == 1:
+            yield event.image_result(urls[0])
+            return
+        components = [
+            component
+            for component in (_image_component_from_render_url(url) for url in urls)
+            if component is not None
+        ]
+        if not components:
+            yield event.plain_result(self._messages(event)["render_failed"])
+            return
+        yield event.chain_result(components)
 
     @filter.command("sysinfo")
     async def sysinfo(self, event: AstrMessageEvent, title: str = ""):
@@ -841,11 +884,16 @@ class ImgSysInfoPlugin(Star):
             return "", {"profile": key}
         if key in LAYOUT_PRESETS:
             return "", {"layout": key}
+        if key in ("split", "multi"):
+            return "", {"output_mode": "split"}
+        if key == "single":
+            return "", {"output_mode": "single"}
         return text, None
 
     async def _handle_sysinfo_history(self, event: AstrMessageEvent, hours: str = ""):
         locale = str(self._get_cfg(event).get("locale", "zh"))
-        command_params: Dict[str, Any] = {"show_system_history_panel": True}
+        # The history command is about the trend panel; keep it one image.
+        command_params: Dict[str, Any] = {"show_system_history_panel": True, "output_mode": "single"}
         if hours:
             try:
                 command_params["history_chart_hours"] = max(1, min(72, int(hours)))
@@ -1023,9 +1071,9 @@ class ImgSysInfoPlugin(Star):
 
         umo = UnifiedMessageOrigin(**task["umo_dict"])
         title = get_messages(str(self._get_cfg(umo).get("locale", "zh")))["report_title"]
-        url = await self.get_sysinfo_url(umo, title)
-        if url:
-            sent = await self._send_scheduler_chain(umo, image_url=url)
+        urls = await self.get_sysinfo_urls(umo, title)
+        if urls:
+            sent = await self._send_scheduler_chain(umo, image_urls=urls)
             if sent:
                 self.last_run[task_id] = now
                 self._save_tasks()
@@ -1057,6 +1105,9 @@ class ImgSysInfoPlugin(Star):
                     image_url = await self.get_sysinfo_url(
                         umo,
                         "告警快照" if locale == "zh" else "Alert Snapshot",
+                        # The alert is about a host metric, so the snapshot
+                        # shows the system status only.
+                        command_params={"output_mode": "single", "show_astrbot_stats": False},
                     )
                 alert_text = _format_alert_message(triggered, locale)
                 history_cfg = self._get_history_cfg()

@@ -17,6 +17,10 @@ and layout presets together with a visual config page.
 - Select a profile or layout straight from the command, for example
   `/sysinfo chat` or `/sysinfo horizontal`; any other argument is still used
   as the image title
+- Add `output_mode=split` to send the AstrBot statistics and the system
+  status as two images in one message; `/sysinfo split` and `/sysinfo single`
+  switch it from the command, `/sysinfo_history` stays one image and an alert
+  snapshot always shows the system status only
 - Add an AstrBot plugin page under `views/` with a live preview of the theme,
   the colours, the background, the size, the profile and the layout, which
   can write the settings back or export them as JSON

@@ -401,6 +401,8 @@ MESSAGES = {
         "report_title": "定时报告",
         "test_title": "测试报告",
         "history_title": "系统历史趋势",
+        "split_title_astrbot": "AstrBot 统计",
+        "split_title_system": "系统状态",
     },
     "en": {
         "render_failed": "Failed to generate the image, please check the logs.",
@@ -421,6 +423,8 @@ MESSAGES = {
         "report_title": "Scheduled Report",
         "test_title": "Test Report",
         "history_title": "System History",
+        "split_title_astrbot": "AstrBot Stats",
+        "split_title_system": "System Status",
     },
 }
 

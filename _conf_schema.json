@@ -27,6 +27,15 @@
     ],
     "default": "vertical"
   },
+  "output_mode": {
+    "description": "输出模式：single 单图；split 拆成 AstrBot 统计与系统状态两张图",
+    "type": "string",
+    "options": [
+      "single",
+      "split"
+    ],
+    "default": "single"
+  },
   "background_mode": {
     "description": "背景类型",
     "type": "string",
