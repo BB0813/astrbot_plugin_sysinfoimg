@@ -410,3 +410,33 @@ class TestVisualConfigPage(unittest.TestCase):
         ids = set(re.findall(r'id="([^"]+)"', html))
         for element in re.findall(r'\$\("([^"]+)"\)', js):
             self.assertIn(element, ids, element)
+
+
+class TestSparklineSingleSample(unittest.TestCase):
+    """A freshly installed plugin has one history sample; the card must not look empty."""
+
+    def test_single_sample_exposes_a_point(self):
+        import dashboard_runtime
+        chart = dashboard_runtime.build_sparkline_chart(
+            [{"label": "18:45", "value": 21.0}]
+        )
+        self.assertTrue(chart["has_data"])
+        self.assertEqual(chart["point_count"], 1)
+        self.assertIsNotNone(chart["single_point"])
+        self.assertEqual(chart["area_points"], "")
+
+    def test_two_samples_draw_a_line(self):
+        import dashboard_runtime
+        chart = dashboard_runtime.build_sparkline_chart(
+            [{"label": "18:45", "value": 21.0}, {"label": "18:50", "value": 22.0}]
+        )
+        self.assertEqual(chart["point_count"], 2)
+        self.assertIsNone(chart["single_point"])
+        self.assertNotEqual(chart["area_points"], "")
+
+    def test_empty_series_has_no_point(self):
+        import dashboard_runtime
+        chart = dashboard_runtime.build_sparkline_chart([])
+        self.assertFalse(chart["has_data"])
+        self.assertIsNone(chart["single_point"])
+        self.assertEqual(chart["point_count"], 0)

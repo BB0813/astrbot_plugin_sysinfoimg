@@ -687,8 +687,13 @@
                                 </div>
                                 {% if card.chart.has_data %}
                                 <svg class="history-chart" viewBox="0 0 {{ card.chart.width }} {{ card.chart.height }}" preserveAspectRatio="none">
+                                    {% if card.chart.point_count > 1 %}
                                     {% if card.chart.area_points %}<polygon points="{{ card.chart.area_points }}" fill="url(#histArea{{ loop.index }})" opacity="0.9"></polygon>{% endif %}
                                     {% if card.chart.points %}<polyline class="history-line" style="stroke: {{ card.progress_color or accent_color }};" points="{{ card.chart.points }}"></polyline>{% endif %}
+                                    {% elif card.chart.single_point %}
+                                    {# A single sample has no line to draw; show the point instead of an empty chart. #}
+                                    <circle cx="{{ card.chart.single_point.x }}" cy="{{ card.chart.single_point.y }}" r="4" style="fill: {{ card.progress_color or accent_color }};"></circle>
+                                    {% endif %}
                                     <defs>
                                         <linearGradient id="histArea{{ loop.index }}" x1="0" y1="0" x2="0" y2="1">
                                             <stop offset="0%" stop-color="{{ card.progress_color or accent_color }}" stop-opacity="0.20"></stop>

@@ -382,6 +382,8 @@ def build_sparkline_chart(series: List[Dict[str, Any]]) -> Dict[str, Any]:
             'height': height,
             'points': '',
             'area_points': '',
+            'point_count': 0,
+            'single_point': None,
             'start_label': '',
             'end_label': '',
             'has_data': False,
@@ -410,11 +412,17 @@ def build_sparkline_chart(series: List[Dict[str, Any]]) -> Dict[str, Any]:
         area_points.append(f"{points[0].split(',')[0]},{height - bottom}")
         area_points.extend(points)
         area_points.append(f"{points[-1].split(',')[0]},{height - bottom}")
+    single_point = None
+    if len(points) == 1:
+        x, y = points[0].split(',')
+        single_point = {'x': x, 'y': y}
     return {
         'width': width,
         'height': height,
         'points': ' '.join(points),
-        'area_points': ' '.join(area_points),
+        'area_points': ' '.join(area_points) if len(points) > 1 else '',
+        'point_count': len(points),
+        'single_point': single_point,
         'start_label': str(series[0].get('label', '')),
         'end_label': str(series[-1].get('label', '')),
         'has_data': has_data,
@@ -485,7 +493,12 @@ def build_system_history_panel(
                 'value': formatter(latest.get(field, 0)),
                 'note': note,
                 'window_label': window_label,
-                'footer': f"{chart['start_label']} -> {chart['end_label']}" if chart['start_label'] and chart['end_label'] else '',
+                'footer': (
+                    f"{chart['start_label']} -> {chart['end_label']}"
+                    if chart['start_label'] and chart['end_label']
+                    and chart['start_label'] != chart['end_label']
+                    else ''
+                ),
                 'progress_color': color,
                 'chart': chart,
             }
