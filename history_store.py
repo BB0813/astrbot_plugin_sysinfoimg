@@ -4,9 +4,18 @@ import os
 import threading
 from typing import Any, Dict, List, Optional
 
+try:
+    from .utils import get_plugin_data_dir, migrate_runtime_file
+except ImportError:
+    from utils import get_plugin_data_dir, migrate_runtime_file
+
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-HISTORY_FILE = os.path.join(CURRENT_DIR, "system_history.json")
+LEGACY_HISTORY_FILE = os.path.join(CURRENT_DIR, "system_history.json")
+DATA_DIR = get_plugin_data_dir("sysinfoimg")
+HISTORY_FILE = os.path.join(DATA_DIR, "system_history.json")
 HISTORY_LOCK = threading.Lock()
+
+migrate_runtime_file(LEGACY_HISTORY_FILE, HISTORY_FILE)
 
 
 def _safe_float(value: Any, default: float = 0.0) -> float:
@@ -60,9 +69,11 @@ def _read_records_unlocked() -> List[Dict[str, float]]:
 
 
 def _write_records_unlocked(records: List[Dict[str, float]]) -> None:
+    # This file is rewritten on every sample and re-read on every lookup, so it
+    # is stored compactly rather than pretty-printed.
     tmp_path = HISTORY_FILE + ".tmp"
     with open(tmp_path, "w", encoding="utf-8") as file:
-        json.dump({"samples": records}, file, ensure_ascii=False, indent=2)
+        json.dump({"samples": records}, file, ensure_ascii=False, separators=(",", ":"))
     os.replace(tmp_path, HISTORY_FILE)
 
 

@@ -19,12 +19,12 @@ if CURRENT_DIR not in sys.path:
     sys.path.insert(0, CURRENT_DIR)
 
 try:
-    from .monitor import collect_system_info
+    from .monitor import collect_system_info, list_disks, norm_mounts
     from . import dashboard_runtime as dashboard_runtime_module
     from .utils import (
-        fmt_duration,
-        fmt_rate,
-        get_labels,
+        get_messages,
+        get_plugin_data_dir,
+        migrate_runtime_file,
         check_chinese_fonts,
         merge_config,
         resolve_background,
@@ -36,12 +36,12 @@ try:
         estimate_history_max_entries,
     )
 except ImportError:
-    from monitor import collect_system_info
+    from monitor import collect_system_info, list_disks, norm_mounts
     import dashboard_runtime as dashboard_runtime_module
     from utils import (
-        fmt_duration,
-        fmt_rate,
-        get_labels,
+        get_messages,
+        get_plugin_data_dir,
+        migrate_runtime_file,
         check_chinese_fonts,
         merge_config,
         resolve_background,
@@ -54,6 +54,8 @@ except ImportError:
     )
 
 build_dashboard_render_data = dashboard_runtime_module.build_dashboard_render_data
+PROFILE_PRESETS = getattr(dashboard_runtime_module, "PROFILE_PRESETS", {}) or {}
+LAYOUT_PRESETS = getattr(dashboard_runtime_module, "LAYOUT_PRESETS", {}) or {}
 collect_astrbot_dashboard_stats = dashboard_runtime_module.collect_astrbot_dashboard_stats
 build_stats_diagnostics_payload = getattr(
     dashboard_runtime_module,
@@ -80,167 +82,6 @@ if not callable(build_stats_diagnostics_payload):
             "data_sources": stats.get("data_sources") or {},
             "warning": "dashboard_runtime.py version mismatch",
         }
-
-THEME_PRESETS = {
-    "custom_dashboard": {
-        "page_bg": "#0f172a",
-        "surface_bg": "rgba(15, 23, 42, 0.78)",
-        "surface_alt": "rgba(30, 41, 59, 0.86)",
-        "border": "rgba(148, 163, 184, 0.22)",
-        "muted_text": "rgba(226, 232, 240, 0.74)",
-        "accent": "#6366f1",
-        "text": "#f8fafc",
-    },
-    "dark_glass": {
-        "page_bg": "#020617",
-        "surface_bg": "rgba(2, 6, 23, 0.72)",
-        "surface_alt": "rgba(15, 23, 42, 0.82)",
-        "border": "rgba(148, 163, 184, 0.18)",
-        "muted_text": "rgba(226, 232, 240, 0.72)",
-        "accent": "#38bdf8",
-        "text": "#f8fafc",
-    },
-    "light_card": {
-        "page_bg": "#e2e8f0",
-        "surface_bg": "rgba(255, 255, 255, 0.88)",
-        "surface_alt": "rgba(248, 250, 252, 0.96)",
-        "border": "rgba(148, 163, 184, 0.28)",
-        "muted_text": "rgba(51, 65, 85, 0.78)",
-        "accent": "#2563eb",
-        "text": "#0f172a",
-    },
-    "neon": {
-        "page_bg": "#09090b",
-        "surface_bg": "rgba(24, 24, 27, 0.82)",
-        "surface_alt": "rgba(39, 39, 42, 0.88)",
-        "border": "rgba(168, 85, 247, 0.26)",
-        "muted_text": "rgba(212, 212, 216, 0.76)",
-        "accent": "#a855f7",
-        "text": "#fafafa",
-    },
-}
-
-
-def _normalize_hex(color: Any, fallback: str) -> str:
-    value = str(color or "").strip()
-    if not value:
-        return fallback
-    if not value.startswith("#"):
-        value = f"#{value}"
-    if re.fullmatch(r"#[0-9a-fA-F]{6}", value):
-        return value.lower()
-    return fallback
-
-
-
-def _hex_to_rgba(color: str, alpha: float) -> str:
-    normalized = _normalize_hex(color, "#6366f1")
-    red = int(normalized[1:3], 16)
-    green = int(normalized[3:5], 16)
-    blue = int(normalized[5:7], 16)
-    return f"rgba({red}, {green}, {blue}, {alpha})"
-
-
-
-def _clamp_percent(value: Any) -> int:
-    try:
-        return max(0, min(100, int(round(float(value)))))
-    except (TypeError, ValueError):
-        return 0
-
-
-
-def _build_theme_tokens(theme: str, accent_color: str, text_color: str) -> Dict[str, str]:
-    preset = dict(THEME_PRESETS.get(theme, THEME_PRESETS["custom_dashboard"]))
-    accent = _normalize_hex(accent_color, preset["accent"])
-    text = _normalize_hex(text_color, preset["text"])
-    return {
-        "page_bg": preset["page_bg"],
-        "surface_bg": preset["surface_bg"],
-        "surface_alt": preset["surface_alt"],
-        "border_color": preset["border"],
-        "muted_text_color": preset["muted_text"],
-        "accent_color": accent,
-        "accent_soft": _hex_to_rgba(accent, 0.16),
-        "accent_glow": _hex_to_rgba(accent, 0.26),
-        "text_color": text,
-        "shadow_color": _hex_to_rgba("#020617", 0.30),
-        "overlay_color": _hex_to_rgba("#020617", 0.58),
-    }
-
-
-
-def _estimate_render_height(metric_count: int, disk_count: int, panel_variant: str, panel_count: int, show_network: bool) -> int:
-    metric_rows = max(1, (metric_count + 2) // 3)
-    height = 280 + metric_rows * 150 + 260
-    if show_network:
-        height += 36
-    if disk_count >= 0:
-        height += 150 + max(disk_count, 1) * 74
-    if panel_variant:
-        row_height = 52
-        if panel_variant == "processes":
-            row_height = 62
-        elif panel_variant == "summary":
-            row_height = 48
-        height += 150 + max(panel_count, 1) * row_height
-    else:
-        height += 50
-    return min(max(height, 920), 2600)
-
-
-def _collect_astrbot_runtime(context: Context) -> Dict[str, Any]:
-    runtime = {
-        "dashboard_username": "",
-        "current_provider": "",
-        "current_model": "",
-        "plugin_count": 0,
-        "platform_count": 0,
-        "provider_count": 0,
-    }
-    acm = getattr(context, "astrbot_config_mgr", None)
-    default_conf = getattr(acm, "default_conf", None)
-    if default_conf is not None:
-        try:
-            dashboard = default_conf.get("dashboard", {}) or {}
-            runtime["dashboard_username"] = str(dashboard.get("username") or "astrbot")
-        except Exception:
-            pass
-        try:
-            providers = default_conf.get("provider", []) or []
-            if isinstance(providers, list):
-                runtime["provider_count"] = len(providers)
-        except Exception:
-            pass
-        try:
-            platforms = default_conf.get("platform", []) or []
-            if isinstance(platforms, list):
-                runtime["platform_count"] = len(platforms)
-        except Exception:
-            pass
-    try:
-        runtime["plugin_count"] = len(list(context.get_all_stars()))
-    except Exception:
-        pass
-    platform_manager = getattr(context, "platform_manager", None)
-    if platform_manager is not None:
-        for attr in ("platform_insts", "platforms"):
-            items = getattr(platform_manager, attr, None)
-            if isinstance(items, dict):
-                runtime["platform_count"] = max(runtime["platform_count"], len(items))
-                break
-    provider_manager = getattr(context, "provider_manager", None)
-    current_provider = getattr(provider_manager, "curr_provider_inst", None)
-    if current_provider is not None:
-        try:
-            meta = current_provider.meta()
-            runtime["current_provider"] = str(getattr(meta, "id", "") or getattr(meta, "type", "") or "")
-            runtime["current_model"] = str(getattr(meta, "model", "") or "")
-        except Exception:
-            pass
-    return runtime
-
-
 
 TASK_MODE_REPORT = "report"
 TASK_MODE_ALERT = "alert"
@@ -270,7 +111,9 @@ def _normalize_umo_dict(umo: Any) -> Dict[str, Any]:
 
 
 def _build_umo_key(umo_dict: Dict[str, Any]) -> str:
-    return str(umo_dict.get("session_id", "unknown")) + str(umo_dict.get("group_id", ""))
+    session_id = str(umo_dict.get("session_id") or "unknown")
+    group_id = str(umo_dict.get("group_id") or "")
+    return f"{session_id}::{group_id}"
 
 
 
@@ -343,22 +186,26 @@ def _evaluate_alert_metrics(sysinfo: Dict[str, Any], cfg: Dict[str, Any]) -> Lis
     labels = _alert_metric_labels(locale)
     thresholds = _build_alert_thresholds(cfg)
 
-    disk_peak = {"value": 0.0, "name": ""}
-    disk_total = sysinfo.get("disk_total") or {}
-    try:
-        disk_total_percent = float(disk_total.get("percent") or 0)
-        if disk_total_percent >= disk_peak["value"]:
-            disk_peak = {"value": disk_total_percent, "name": ""}
-    except (TypeError, ValueError):
-        pass
-
+    disk_peak = {"value": 0.0, "name": "", "overall": False}
     for row in sysinfo.get("disk_info") or []:
         try:
             percent = float(row.get("percent") or 0)
         except (TypeError, ValueError):
             continue
-        if percent >= disk_peak["value"]:
-            disk_peak = {"value": percent, "name": str(row.get("mount") or "").strip()}
+        if percent > disk_peak["value"]:
+            disk_peak = {
+                "value": percent,
+                "name": str(row.get("mount") or "").strip(),
+                "overall": False,
+            }
+
+    disk_total = sysinfo.get("disk_total") or {}
+    try:
+        disk_total_percent = float(disk_total.get("percent") or 0)
+    except (TypeError, ValueError):
+        disk_total_percent = 0.0
+    if disk_total_percent > disk_peak["value"]:
+        disk_peak = {"value": disk_total_percent, "name": "", "overall": True}
 
     battery_info = sysinfo.get("battery") or {}
     container_info = sysinfo.get("containers") or {}
@@ -382,7 +229,7 @@ def _evaluate_alert_metrics(sysinfo: Dict[str, Any], cfg: Dict[str, Any]) -> Lis
         "disk": {"comparison": "ge", "unit": "%", "available": True},
         "swap": {"comparison": "ge", "unit": "%", "available": True},
         "gpu": {"comparison": "ge", "unit": "%", "available": bool(sysinfo.get("gpu"))},
-        "temperature": {"comparison": "ge", "unit": "?C", "available": bool(sysinfo.get("temperature"))},
+        "temperature": {"comparison": "ge", "unit": "°C", "available": bool(sysinfo.get("temperature"))},
         "battery": {"comparison": "le", "unit": "%", "available": bool(battery_info) and not bool(battery_info.get("plugged"))},
         "containers": {"comparison": "ge", "unit": "", "available": bool(container_info)},
     }
@@ -408,8 +255,11 @@ def _evaluate_alert_metrics(sysinfo: Dict[str, Any], cfg: Dict[str, Any]) -> Lis
             comparison_symbol = chr(0x2265) if locale == "zh" else ">="
 
         label = labels[key]
-        if key == "disk" and disk_peak["name"]:
-            label = f"{label}({disk_peak['name']})" if locale == "zh" else f"{label} ({disk_peak['name']})"
+        if key == "disk":
+            if disk_peak["name"]:
+                label = f"{label}({disk_peak['name']})" if locale == "zh" else f"{label} ({disk_peak['name']})"
+            elif disk_peak["overall"]:
+                label = f"{label}(总览)" if locale == "zh" else f"{label} (overall)"
 
         unit = str(rule.get("unit") or "")
         if key == "containers":
@@ -442,15 +292,15 @@ def _format_alert_metric_line(item: Dict[str, Any]) -> str:
 
 def _format_alert_message(triggered: List[Dict[str, Any]], locale: str) -> str:
     if locale == "zh":
-        return "?? ???????" + "?".join(_format_alert_metric_line(item) for item in triggered)
-    return "?? System alert: " + "; ".join(_format_alert_metric_line(item) for item in triggered)
+        return "⚠️ 系统状态告警：" + "；".join(_format_alert_metric_line(item) for item in triggered)
+    return "⚠️ System alert: " + "; ".join(_format_alert_metric_line(item) for item in triggered)
 
 
 
 def _format_recovery_message(locale: str) -> str:
     if locale == "zh":
-        return "? ???????????????"
-    return "? System metrics are back within the configured alert thresholds."
+        return "✅ 系统指标已恢复到告警阈值内。"
+    return "✅ System metrics are back within the configured alert thresholds."
 
 
 
@@ -593,7 +443,7 @@ def _build_host_diagnostics_payload(sysinfo: Dict[str, Any], cfg: Dict[str, Any]
     }
 
 
-@register("sysinfoimg", "Binbim", "ç³»ç»ç¶æå¾çæä»¶", "V2.8.1")
+@register("sysinfoimg", "Binbim", "系统状态图片插件", "V3.0.0")
 class ImgSysInfoPlugin(Star):
     CONFIG_NAMESPACE = "astrbot_plugin_sysinfoimg"
 
@@ -603,14 +453,109 @@ class ImgSysInfoPlugin(Star):
         self.auto_tasks: Dict[str, Dict[str, Any]] = {}
         self.last_run: Dict[str, float] = {}
         self._last_history_sample_at = 0.0
+        self._background_tasks: List[asyncio.Task] = []
+        migrate_runtime_file(
+            os.path.join(os.path.dirname(__file__), "auto_tasks.json"),
+            self._tasks_file(),
+        )
         self._load_tasks()
         check_chinese_fonts()
-        asyncio.create_task(self._scheduler_loop())
-        asyncio.create_task(self._history_loop())
+
+    async def initialize(self) -> None:
+        """Start the background loops once the plugin is activated.
+
+        AstrBot calls this when the plugin loads and calls terminate() when it
+        is disabled or reloaded, so the loops never outlive the plugin instance.
+        """
+        self._start_background_tasks()
+        self._register_web_apis()
+
+    def _register_web_apis(self) -> None:
+        """Expose the preview endpoint used by the visual config page."""
+        register = getattr(self.context, "register_web_api", None)
+        if not callable(register):
+            logger.info("This AstrBot version does not support plugin web APIs.")
+            return
+        try:
+            register(
+                "/sysinfoimg/preview",
+                self._handle_preview_api,
+                ["GET"],
+                "Render a dashboard preview with a candidate configuration",
+            )
+        except Exception as exc:
+            logger.warning(f"Could not register the preview endpoint: {exc}")
+
+    async def _handle_preview_api(self, **kwargs):
+        """Render a dashboard preview for the visual config page."""
+        try:
+            from astrbot.api.web import json_response, request
+        except Exception as exc:  # pragma: no cover - depends on the host
+            logger.warning(f"The plugin web API is unavailable: {exc}")
+            return {"status": "error", "message": str(exc)}
+
+        raw = request.query.get("config") or ""
+        try:
+            candidate = json.loads(raw) if raw else {}
+        except Exception:
+            candidate = {}
+        if not isinstance(candidate, dict):
+            candidate = {}
+
+        cfg = dict(self.config)
+        cfg.update(candidate)
+        try:
+            url = await self.render_dashboard(cfg, title=str(cfg.get("title", "") or ""))
+        except Exception as exc:
+            logger.error(f"Preview render failed: {exc}")
+            return json_response({"status": "error", "message": str(exc)}, status_code=500)
+        return json_response({"status": "ok", "url": url})
+
+    async def terminate(self) -> None:
+        """Cancel the background loops when the plugin is disabled or reloaded."""
+        tasks = list(self._background_tasks)
+        self._background_tasks.clear()
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        for task in tasks:
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            except Exception as exc:
+                logger.error(f"Sysinfo background task shutdown error: {exc}")
+
+    def _start_background_tasks(self) -> None:
+        if self._background_tasks:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            logger.warning(
+                "No running event loop; the sysinfo scheduler and history sampler were not started."
+            )
+            return
+        for coro in (self._scheduler_loop(), self._history_loop()):
+            task = loop.create_task(coro)
+            self._background_tasks.append(task)
+            task.add_done_callback(self._on_background_task_done)
+
+    def _on_background_task_done(self, task: asyncio.Task) -> None:
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            logger.error(f"Sysinfo background task stopped unexpectedly: {exc}")
+
+    @staticmethod
+    def _tasks_file() -> str:
+        """Path of the persisted scheduler task state."""
+        return os.path.join(get_plugin_data_dir("sysinfoimg"), "auto_tasks.json")
 
     def _load_tasks(self):
         try:
-            path = os.path.join(os.path.dirname(__file__), "auto_tasks.json")
+            path = self._tasks_file()
             self.auto_tasks = {}
             self.last_run = {}
             if os.path.exists(path):
@@ -641,7 +586,7 @@ class ImgSysInfoPlugin(Star):
 
     def _save_tasks(self):
         try:
-            path = os.path.join(os.path.dirname(__file__), "auto_tasks.json")
+            path = self._tasks_file()
             with open(path, "w", encoding="utf-8") as file:
                 json.dump({"tasks": self.auto_tasks, "last_run": self.last_run}, file, indent=2, ensure_ascii=False)
         except Exception as exc:
@@ -712,6 +657,9 @@ class ImgSysInfoPlugin(Star):
             build_history_record(snapshot, timestamp=timestamp),
             retention_hours=int(history_cfg["retention_hours"]),
             max_entries=int(history_cfg["max_entries"]),
+            # Share the configured cadence with the render path so the two
+            # samplers do not each write their own series.
+            dedupe_window_seconds=max(45, int(history_cfg["sample_minutes"]) * 60),
         )
 
     async def _history_loop(self):
@@ -754,13 +702,17 @@ class ImgSysInfoPlugin(Star):
                 logger.error(f"History loop error: {exc}")
             await asyncio.sleep(30)
 
-    async def _send_scheduler_chain(self, umo: Any, text: str = "", image_url: str = ""):
+    async def _send_scheduler_chain(self, umo: Any, text: str = "", image_url: str = "", image_urls: Optional[List[str]] = None):
         chain = []
         if text:
             chain.append(Plain(text=text))
-        image_component = _image_component_from_render_url(image_url)
-        if image_component is not None:
-            chain.append(image_component)
+        urls = list(image_urls or [])
+        if image_url:
+            urls.insert(0, image_url)
+        for url in urls:
+            image_component = _image_component_from_render_url(url)
+            if image_component is not None:
+                chain.append(image_component)
         if not chain:
             return False
         await self.context.send_message(umo, chain)
@@ -794,8 +746,49 @@ class ImgSysInfoPlugin(Star):
                 session_config = None
         return merge_config(plugin_config, session_config, command_params)
 
+    def _messages(self, event_or_umo: Any) -> Dict[str, str]:
+        """Return the user-facing message catalog for the active locale."""
+        try:
+            locale = str(self._get_cfg(event_or_umo).get("locale", "zh"))
+        except Exception:
+            locale = "zh"
+        return get_messages(locale)
+
     async def get_sysinfo_url(self, event_or_umo, title: str = "", command_params: Optional[Dict[str, Any]] = None):
         cfg = self._get_cfg(event_or_umo, command_params=command_params)
+        umo = str(event_or_umo.unified_msg_origin) if hasattr(event_or_umo, "unified_msg_origin") else str(event_or_umo)
+        return await self.render_dashboard(cfg, title=title, umo=umo)
+
+    async def get_sysinfo_urls(self, event_or_umo, title: str = "", command_params: Optional[Dict[str, Any]] = None) -> List[str]:
+        cfg = self._get_cfg(event_or_umo, command_params=command_params)
+        umo = str(event_or_umo.unified_msg_origin) if hasattr(event_or_umo, "unified_msg_origin") else str(event_or_umo)
+        return await self.render_dashboard_parts(cfg, title=title, umo=umo)
+
+    async def render_dashboard_parts(self, cfg: Dict[str, Any], title: str = "", umo: str = "") -> List[str]:
+        """Render the dashboard, splitting it into two images when configured.
+
+        ``output_mode="split"`` renders the AstrBot statistics and the system
+        status as two images so a long dashboard can be sent as two readable
+        pictures instead of one very tall one.
+        """
+        mode = str(cfg.get("output_mode", "single") or "single").strip().lower()
+        if mode != "split":
+            url = await self.render_dashboard(cfg, title=title, umo=umo)
+            return [url] if url else []
+        messages = get_messages(str(cfg.get("locale", "zh")))
+        sections = (
+            ({**cfg, "show_system_metrics": False, "height": 0}, messages["split_title_astrbot"]),
+            ({**cfg, "show_astrbot_stats": False, "height": 0}, messages["split_title_system"]),
+        )
+        urls: List[str] = []
+        for section_cfg, default_title in sections:
+            url = await self.render_dashboard(section_cfg, title=title or default_title, umo=umo)
+            if url:
+                urls.append(url)
+        return urls
+
+    async def render_dashboard(self, cfg: Dict[str, Any], title: str = "", umo: str = "") -> str:
+        """Render the dashboard with an explicit configuration."""
         bg_image, background_fit_css = resolve_background(
             str(cfg.get("background_mode", "none")),
             str(cfg.get("background_url", "")),
@@ -804,7 +797,6 @@ class ImgSysInfoPlugin(Star):
             str(cfg.get("background_fit", "cover")),
         )
 
-        umo = str(event_or_umo.unified_msg_origin) if hasattr(event_or_umo, "unified_msg_origin") else str(event_or_umo)
         render_data = await build_dashboard_render_data(
             self.context,
             cfg,
@@ -826,24 +818,39 @@ class ImgSysInfoPlugin(Star):
             template,
             render_data,
             options={"width": render_data["canvas_width"], "height": render_data["canvas_height"]},
+            umo=umo,
         )
 
     async def _handle_sysinfo(self, event: AstrMessageEvent, title: str = "", command_params: Optional[Dict[str, Any]] = None):
-        url = await self.get_sysinfo_url(event, title, command_params=command_params)
-        if url:
-            yield event.image_result(url)
-        else:
-            yield event.plain_result("生成图片失败，请检查日志。")
+        urls = await self.get_sysinfo_urls(event, title, command_params=command_params)
+        if not urls:
+            yield event.plain_result(self._messages(event)["render_failed"])
+            return
+        if len(urls) == 1:
+            yield event.image_result(urls[0])
+            return
+        components = [
+            component
+            for component in (_image_component_from_render_url(url) for url in urls)
+            if component is not None
+        ]
+        if not components:
+            yield event.plain_result(self._messages(event)["render_failed"])
+            return
+        yield event.chain_result(components)
 
     @filter.command("sysinfo")
     async def sysinfo(self, event: AstrMessageEvent, title: str = ""):
-        async for result in self._handle_sysinfo(event, title):
+        # A profile or layout name selects that preset; anything else is a
+        # title for the image.
+        title, command_params = self._split_scene_argument(title)
+        async for result in self._handle_sysinfo(event, title, command_params=command_params):
             yield result
 
-    @filter.regex("^[\/!！\.]?(?:系统状态|系统状态面板)(?:\s+(.*))?$")
+    @filter.regex(r"^[/!！\.]?(?:系统状态|系统状态面板)(?:\s+(.*))?$")
     async def sysinfo_regex(self, event: AstrMessageEvent):
         msg = event.message_str.strip()
-        match = re.match(r"^[\/!！\.]?(?:系统状态|系统状态面板)(?:\s+(.*))?$", msg)
+        match = re.match(r"^[/!！\.]?(?:系统状态|系统状态面板)(?:\s+(.*))?$", msg)
         title = match.group(1) if match and match.group(1) else ""
         async for result in self._handle_sysinfo(event, title):
             yield result
@@ -854,24 +861,46 @@ class ImgSysInfoPlugin(Star):
         async for result in self._handle_sysinfo_history(event, hours):
             yield result
 
-    @filter.regex(r"^[\\/!！\\.]?(?:系统历史趋势|系统趋势)(?:\\s+(.*))?$")
+    @filter.regex(r"^[/!！\.]?(?:系统历史趋势|系统趋势)(?:\s+(.*))?$")
     async def sysinfo_history_regex(self, event: AstrMessageEvent):
         msg = event.message_str.strip()
-        match = re.match(r"^[\\/!！\\.]?(?:系统历史趋势|系统趋势)(?:\\s+(.*))?$", msg)
+        match = re.match(r"^[/!！\.]?(?:系统历史趋势|系统趋势)(?:\s+(.*))?$", msg)
         hours = match.group(1) if match and match.group(1) else ""
         async for result in self._handle_sysinfo_history(event, hours):
             yield result
 
+    @staticmethod
+    def _split_scene_argument(argument: str) -> tuple:
+        """Split an argument into a title and the preset it selects.
+
+        "/sysinfo chat" renders the chat profile, "/sysinfo my title" renders
+        the dashboard with that title.
+        """
+        text = str(argument or "").strip()
+        if not text:
+            return "", None
+        key = text.lower()
+        if key in PROFILE_PRESETS:
+            return "", {"profile": key}
+        if key in LAYOUT_PRESETS:
+            return "", {"layout": key}
+        if key in ("split", "multi"):
+            return "", {"output_mode": "split"}
+        if key == "single":
+            return "", {"output_mode": "single"}
+        return text, None
+
     async def _handle_sysinfo_history(self, event: AstrMessageEvent, hours: str = ""):
         locale = str(self._get_cfg(event).get("locale", "zh"))
-        command_params: Dict[str, Any] = {"show_system_history_panel": True}
+        # The history command is about the trend panel; keep it one image.
+        command_params: Dict[str, Any] = {"show_system_history_panel": True, "output_mode": "single"}
         if hours:
             try:
                 command_params["history_chart_hours"] = max(1, min(72, int(hours)))
             except ValueError:
-                yield event.plain_result("请输入有效的小时数，例如：/sysinfo_history 24。")
+                yield event.plain_result(self._messages(event)["invalid_hours"])
                 return
-        title = "系统历史趋势" if locale == "zh" else "System History"
+        title = self._messages(event)["history_title"]
         async for result in self._handle_sysinfo(event, title, command_params=command_params):
             yield result
 
@@ -880,10 +909,10 @@ class ImgSysInfoPlugin(Star):
         async for result in self._handle_sysinfo_auto(event, interval):
             yield result
 
-    @filter.regex(r"^[\/!！\.]?自动系统状态(?:\s+(.*))?$")
+    @filter.regex(r"^[/!！\.]?自动系统状态(?:\s+(.*))?$")
     async def sysinfo_auto_regex(self, event: AstrMessageEvent):
         msg = event.message_str.strip()
-        match = re.match(r"^[\/!！\.]?自动系统状态(?:\s+(.*))?$", msg)
+        match = re.match(r"^[/!！\.]?自动系统状态(?:\s+(.*))?$", msg)
         interval = match.group(1) if match and match.group(1) else ""
         async for result in self._handle_sysinfo_auto(event, interval):
             yield result
@@ -891,7 +920,7 @@ class ImgSysInfoPlugin(Star):
     async def _handle_sysinfo_auto(self, event: AstrMessageEvent, interval: str = ""):
         if not interval:
             help_text = str(self._get_cfg(event).get("sysinfo_auto_help", "")).strip()
-            yield event.plain_result(help_text or "请提供间隔分钟数，例如：sysinfo_auto 60。输入 off 关闭。")
+            yield event.plain_result(help_text or self._messages(event)["auto_usage"])
             return
 
         self._reload_settings()
@@ -900,22 +929,22 @@ class ImgSysInfoPlugin(Star):
             umo_dict = _normalize_umo_dict(umo)
             umo_key = _build_umo_key(umo_dict)
         except Exception as exc:
-            yield event.plain_result(f"无法获取会话信息：{exc}")
+            yield event.plain_result(self._messages(event)["session_info_failed"].format(error=exc))
             return
 
         if interval.lower() == "off":
             removed = self._remove_session_tasks(umo_key, TASK_MODE_REPORT)
             self._save_tasks()
             if removed:
-                yield event.plain_result("已关闭当前会话的自动发送。")
+                yield event.plain_result(self._messages(event)["auto_disabled"])
             else:
-                yield event.plain_result("当前会话没有开启定时发送。")
+                yield event.plain_result(self._messages(event)["auto_not_enabled"])
             return
 
         try:
             minutes = int(interval)
             if minutes < 1:
-                yield event.plain_result("间隔必须大于等于 1 分钟。")
+                yield event.plain_result(self._messages(event)["invalid_interval"])
                 return
 
             self._remove_session_tasks(umo_key, TASK_MODE_REPORT)
@@ -932,24 +961,25 @@ class ImgSysInfoPlugin(Star):
             self.last_run[task_id] = now
             self._save_tasks()
 
-            url = await self.get_sysinfo_url(event, "Test Report")
+            messages = self._messages(event)
+            url = await self.get_sysinfo_url(event, messages["test_title"])
             if url:
                 yield event.image_result(url)
-                yield event.plain_result(f"✅ 已开启自动发送，每 {minutes} 分钟发送一次。")
+                yield event.plain_result(messages["auto_enabled"].format(minutes=minutes))
             else:
-                yield event.plain_result("❌ 测试发送失败，请检查日志。")
+                yield event.plain_result(messages["test_send_failed"])
         except ValueError:
-            yield event.plain_result("请输入有效的分钟数。")
+            yield event.plain_result(self._messages(event)["invalid_minutes"])
 
     @filter.command("sysinfo_alert")
     async def sysinfo_alert(self, event: AstrMessageEvent, interval: str = ""):
         async for result in self._handle_sysinfo_alert(event, interval):
             yield result
 
-    @filter.regex(r"^[\\/!！\\.]?系统状态告警(?:\\s+(.*))?$")
+    @filter.regex(r"^[/!！\.]?系统状态告警(?:\s+(.*))?$")
     async def sysinfo_alert_regex(self, event: AstrMessageEvent):
         msg = event.message_str.strip()
-        match = re.match(r"^[\\/!！\\.]?系统状态告警(?:\\s+(.*))?$", msg)
+        match = re.match(r"^[/!！\.]?系统状态告警(?:\s+(.*))?$", msg)
         interval = match.group(1) if match and match.group(1) else ""
         async for result in self._handle_sysinfo_alert(event, interval):
             yield result
@@ -957,13 +987,10 @@ class ImgSysInfoPlugin(Star):
     async def _handle_sysinfo_alert(self, event: AstrMessageEvent, interval: str = ""):
         cfg = self._get_cfg(event)
         locale = str(cfg.get("locale", "zh"))
+        messages = self._messages(event)
         if not interval:
             help_text = str(cfg.get("sysinfo_alert_help", "")).strip()
-            default_help = (
-                "请使用 /sysinfo_alert <分钟> 开启阈值告警，"
-                "输入 status 查看状态，输入 off 关闭。"
-            )
-            yield event.plain_result(help_text or default_help)
+            yield event.plain_result(help_text or messages["alert_usage"])
             return
 
         self._reload_settings()
@@ -971,7 +998,7 @@ class ImgSysInfoPlugin(Star):
             umo_dict = _normalize_umo_dict(event.unified_msg_origin)
             umo_key = _build_umo_key(umo_dict)
         except Exception as exc:
-            yield event.plain_result(f"无法获取会话信息：{exc}")
+            yield event.plain_result(self._messages(event)["session_info_failed"].format(error=exc))
             return
 
         action = interval.strip().lower()
@@ -979,9 +1006,9 @@ class ImgSysInfoPlugin(Star):
             removed = self._remove_session_tasks(umo_key, TASK_MODE_ALERT)
             self._save_tasks()
             if removed:
-                yield event.plain_result("已关闭当前会话的阈值告警。")
+                yield event.plain_result(self._messages(event)["alert_disabled"])
             else:
-                yield event.plain_result("当前会话没有开启阈值告警。")
+                yield event.plain_result(self._messages(event)["alert_not_enabled"])
             return
 
         if action == "status":
@@ -998,7 +1025,7 @@ class ImgSysInfoPlugin(Star):
         try:
             minutes = int(action)
             if minutes < 1:
-                yield event.plain_result("间隔必须大于等于 1 分钟。")
+                yield event.plain_result(self._messages(event)["invalid_interval"])
                 return
 
             self._remove_session_tasks(umo_key, TASK_MODE_ALERT)
@@ -1030,22 +1057,23 @@ class ImgSysInfoPlugin(Star):
             self.auto_tasks[task_id] = task
             self._save_tasks()
 
-            status_text = "当前状态正常。"
+            status_text = messages["alert_status_normal"]
             if triggered:
                 status_text = _format_alert_message(triggered, locale)
             yield event.plain_result(
-                f"✅ 已开启阈值告警，每 {minutes} 分钟检查一次。{status_text}"
+                messages["alert_enabled"].format(minutes=minutes) + status_text
             )
         except ValueError:
-            yield event.plain_result("请输入有效的分钟数。")
+            yield event.plain_result(self._messages(event)["invalid_minutes"])
 
     async def _run_report_task(self, task_id: str, task: Dict[str, Any], now: float):
         from astrbot.core.platform.sources.unified_message_origin import UnifiedMessageOrigin
 
         umo = UnifiedMessageOrigin(**task["umo_dict"])
-        url = await self.get_sysinfo_url(umo, "Scheduled Report")
-        if url:
-            sent = await self._send_scheduler_chain(umo, image_url=url)
+        title = get_messages(str(self._get_cfg(umo).get("locale", "zh")))["report_title"]
+        urls = await self.get_sysinfo_urls(umo, title)
+        if urls:
+            sent = await self._send_scheduler_chain(umo, image_urls=urls)
             if sent:
                 self.last_run[task_id] = now
                 self._save_tasks()
@@ -1077,6 +1105,9 @@ class ImgSysInfoPlugin(Star):
                     image_url = await self.get_sysinfo_url(
                         umo,
                         "告警快照" if locale == "zh" else "Alert Snapshot",
+                        # The alert is about a host metric, so the snapshot
+                        # shows the system status only.
+                        command_params={"output_mode": "single", "show_astrbot_stats": False},
                     )
                 alert_text = _format_alert_message(triggered, locale)
                 history_cfg = self._get_history_cfg()
@@ -1137,7 +1168,7 @@ class ImgSysInfoPlugin(Star):
         async for result in self._handle_sysinfo_conf(event):
             yield result
 
-    @filter.regex(r"^[\/!！\.]?系统状态配置$")
+    @filter.regex(r"^[/!！\.]?系统状态配置$")
     async def sysinfo_conf_regex(self, event: AstrMessageEvent):
         async for result in self._handle_sysinfo_conf(event):
             yield result
@@ -1185,7 +1216,7 @@ class ImgSysInfoPlugin(Star):
         async for result in self._handle_sysinfo_disks(event):
             yield result
 
-    @filter.regex(r"^[\/!！\.]?系统磁盘列表$")
+    @filter.regex(r"^[/!！\.]?系统磁盘列表$")
     async def sysinfo_disks_regex(self, event: AstrMessageEvent):
         async for result in self._handle_sysinfo_disks(event):
             yield result
@@ -1195,7 +1226,7 @@ class ImgSysInfoPlugin(Star):
         async for result in self._handle_sysinfo_stats_diag(event):
             yield result
 
-    @filter.regex(r"^[\/!！\.]?系统状态统计诊断$")
+    @filter.regex(r"^[/!！\.]?系统状态统计诊断$")
     async def sysinfo_stats_diag_regex(self, event: AstrMessageEvent):
         async for result in self._handle_sysinfo_stats_diag(event):
             yield result
@@ -1211,7 +1242,7 @@ class ImgSysInfoPlugin(Star):
         async for result in self._handle_sysinfo_host_diag(event):
             yield result
 
-    @filter.regex(r"^[\/!?\.]?系统主机诊断$")
+    @filter.regex(r"^[/!！\.]?系统主机诊断$")
     async def sysinfo_host_diag_regex(self, event: AstrMessageEvent):
         async for result in self._handle_sysinfo_host_diag(event):
             yield result
@@ -1239,8 +1270,6 @@ class ImgSysInfoPlugin(Star):
         yield event.plain_result(json.dumps(payload, ensure_ascii=False, indent=2))
 
     async def _handle_sysinfo_disks(self, event: AstrMessageEvent):
-        from monitor import list_disks, norm_mounts
-
         cfg = self._get_cfg(event)
         partitions = norm_mounts(cfg.get("disk_partitions", []))
         disks, _, _ = list_disks(partitions)

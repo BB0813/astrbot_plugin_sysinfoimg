@@ -3,9 +3,20 @@
 > 面向 AstrBot 的高分辨率系统状态与稳定统计图片插件。  
 > A high-resolution system status and stable statistics image plugin for AstrBot.
 
-![Version](https://img.shields.io/badge/version-V2.8.1-7c6cff)
+![Version](https://img.shields.io/badge/version-V3.0.0-7c6cff)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![AstrBot](https://img.shields.io/badge/AstrBot-plugin-6ea8ff)
+
+## 例图 / Samples
+
+| 档位 / Variant | 预览 |
+| --- | --- |
+| 默认 `default` | ![默认看板](docs/samples/dashboard-default.jpg) |
+| 聊天 `chat` | ![聊天档位](docs/samples/dashboard-chat.jpg) |
+| 横版 `horizontal` | ![横版布局](docs/samples/dashboard-horizontal.jpg) |
+| 浅色 `light_card` | ![浅色主题](docs/samples/dashboard-light.jpg) |
+| 拆分 · AstrBot 统计 `split` | ![拆分 AstrBot 统计](docs/samples/dashboard-split-astrbot.jpg) |
+| 拆分 · 系统状态 `split` | ![拆分系统状态](docs/samples/dashboard-split-system.jpg) |
 
 ## 概述 / Overview
 
@@ -51,9 +62,16 @@ This plugin renders a portrait dashboard image for chat sharing and focuses on t
 | `title` | `系统状态` | 图片标题 | Dashboard title |
 | `theme` | `custom_dashboard` | 主题预设 | Theme preset |
 | `width` | `960` | 逻辑布局宽度 | Logical layout width |
-| `height` | `1760` | 逻辑布局高度 | Logical layout height |
+| `height` | `1760` | 逻辑布局高度下限，内容超出时自动增高 | Minimum logical layout height; grows when the content needs more room |
 | `render_scale` | `3` | 高清渲染倍数 | High-resolution render scale |
-| `locale` | `zh` | 界面语言 | Interface language |
+| `locale` | `zh` | 界面语言，同时作用于图片与指令回复 | Interface language, applied to both the image and the command replies |
+| `profile` | `default` | 预设档位：`default` / `chat` / `personal` / `lightweight` | Preset profile |
+| `layout` | `vertical` | 布局预设：`vertical` / `horizontal` / `compact` / `system_only` / `astrbot_only` | Layout preset |
+| `output_mode` | `single` | 输出模式：`single` 单图 / `split` 拆成两张 | Output mode: `single` or `split` |
+| `density` | `normal` | 排版密度：`normal` / `compact` | Density: `normal` or `compact` |
+| `show_astrbot_stats` | `true` | 显示 AstrBot 统计版块 | Show the AstrBot statistics section |
+| `show_system_metrics` | `true` | 显示系统状态版块 | Show the system status section |
+| `show_token_top` | `true` | 显示 Token Top 榜单 | Show the token top list |
 | `background_mode` | `none` | 背景模式：`none` / `url` / `file` | Background mode: `none` / `url` / `file` |
 | `show_cpu` | `true` | 显示 CPU 卡片 | Show CPU card |
 | `show_memory` | `true` | 显示内存卡片 | Show memory card |
@@ -75,6 +93,59 @@ This plugin renders a portrait dashboard image for chat sharing and focuses on t
 | `show_container_card` | `true` | 显示容器卡片 | Show the container card |
 | `alert_battery_percent` | `0` | 电池放电阈值，`0` 为关闭 | Battery threshold while discharging; `0` disables the alert |
 | `alert_container_stopped` | `0` | 停止容器数量阈值，`0` 为关闭 | Stopped container count threshold; `0` disables the alert |
+
+## 档位与布局 / Profiles and Layouts
+
+`profile` 提供一组开箱即用的预设，`layout` 控制版块如何排列。两者只有在对应选项保持默认值时才会生效，因此手动改过的设置不会被覆盖。  
+`profile` provides ready-made bundles of settings and `layout` controls how the sections are arranged. Both only apply while the matching option is still at its default, so a setting you changed by hand is never overridden.
+
+| 档位 Profile | 说明 | Description |
+| --- | --- | --- |
+| `default` | 完整看板 | The full dashboard |
+| `chat` | 聊天友好：紧凑排版、2 倍渲染、隐藏历史趋势与 Token Top | Chat friendly: compact layout, 2x render, no history trend or token top |
+| `personal` | 详细看板：更宽、更多进程与 Token Top | Detailed view: wider, more processes and the token top list |
+| `lightweight` | 精简看板：只保留系统状态 | Minimal view: the system status only |
+
+| 布局 Layout | 说明 | Description |
+| --- | --- | --- |
+| `vertical` | 竖版，默认 | Portrait, the default |
+| `horizontal` | 横版，更宽的画布 | Landscape, a wider canvas |
+| `compact` | 紧凑排版 | Compact spacing |
+| `system_only` | 仅系统状态 | System status only |
+| `astrbot_only` | 仅 AstrBot 统计 | AstrBot statistics only |
+
+也可以直接在指令里切换档位或布局，例如 `/sysinfo chat`、`/sysinfo horizontal`；其余参数仍然会作为图片标题。  
+A profile or layout can also be picked straight from the command: `/sysinfo chat`, `/sysinfo horizontal`. Any other argument is still used as the image title.
+
+## 多图输出 / Split Output
+
+`output_mode` 决定输出一张图还是两张图。单张看板在聊天里太长时，设为 `split` 会拆成「AstrBot 统计」与「系统状态」两张，在同一条消息里发送。  
+`output_mode` decides between one image and two. When a single dashboard is too tall for chat, set it to `split` to send "AstrBot Stats" and "System Status" as two images in one message.
+
+- `single`（默认）：一张完整看板。  
+  `single` (default): one complete dashboard.
+- `split`：两张图，各自按内容高度裁剪，不再有很长的空白。  
+  `split`: two images, each sized to its own content.
+- 指令里可直接切换：`/sysinfo split`、`/sysinfo single`。  
+  Switch from the command: `/sysinfo split`, `/sysinfo single`.
+- `/sysinfo_history` 始终输出单图；告警附带的快照固定为系统状态图。  
+  `/sysinfo_history` always renders one image; the alert snapshot always shows the system status only.
+
+### 单图瘦身 / Shorter Single Image
+
+不想拆成两张图时，可以这样让单张图更短：  
+When a split is not wanted, these shorten the single image:
+
+- `profile: chat`：紧凑排版 + 2× 渲染 + 隐藏历史趋势与 Token Top  
+  `profile: chat`: compact spacing, 2x render, no history trend or token top
+- `layout: compact` 或 `density: compact`：只收紧间距  
+  `layout: compact` or `density: compact`: tightens the spacing only
+- `show_token_top: false`：去掉 Token Top 10 列表  
+  `show_token_top: false`: drop the token top 10 list
+- `show_astrbot_stats: false` / `show_system_metrics: false`：只保留一类内容  
+  keep only one group of sections
+- `render_scale: 2`：像素尺寸与文件体积一起减半  
+  `render_scale: 2`: halves the pixel size and file size too
 
 ## 告警 / Alerts
 
@@ -123,6 +194,21 @@ This plugin renders a portrait dashboard image for chat sharing and focuses on t
 - 历史趋势面板现在可在指标可用时追加 GPU 利用率与温度趋势。  
   The history trend panel can now append GPU utilization and temperature trends when those metrics are available.
 
+## 可视化配置页 / Visual Config Page
+
+插件自带一个 AstrBot 插件页面（`views/`），在 WebUI 的插件详情里可以直接打开。  
+The plugin ships with an AstrBot plugin page (`views/`) that opens from the plugin detail view in the WebUI.
+
+- 左侧调整主题、强调色、文字色、背景、尺寸、档位与布局，右侧实时渲染出实际效果。  
+  Adjust the theme, colours, background, size, profile and layout on the left and the real dashboard is rendered on the right.
+- 「保存到插件」把当前设置写回插件配置，「导出配置」复制或下载一份 JSON。  
+  "保存到插件" writes the settings back to the plugin config, "导出配置" copies or downloads them as JSON.
+- 预览使用当前主机的实时数据，与聊天里发出的图片一致。  
+  The preview uses the live data of the host, so it matches what the chat sends.
+
+需要 AstrBot 支持插件页面与插件 Web API；旧版本会自动跳过注册并保持原有功能。  
+It needs an AstrBot version that supports plugin pages and plugin web APIs. Older versions simply skip the registration and keep working as before.
+
 ## 贡献者自动更新 / Contributor Auto Update
 
 仓库已经内置贡献者自动维护链路：  
@@ -161,6 +247,7 @@ See `CONTRIBUTORS.md` for the full contributor table.
 - `templates/apple_class.html` - HTML 看板模板 / HTML dashboard template
 - `_conf_schema.json` - AstrBot 配置 schema / AstrBot config schema
 - `scripts/update_contributors.py` - 贡献者名单生成脚本 / contributor generator script
+- `views/` - AstrBot 可视化配置页 / the AstrBot visual config page
 - `metadata.yaml` 与 `main.py`（仓库根目录）- 当前发布入口 / active plugin entry for release
 - `archive/README.md` - 归档内容说明 / archive guide
 - `archive/astrbot_plugin_sysinfoimg/` - 历史实现参考归档，不参与当前发布 / archived legacy implementation, not part of the current release
@@ -181,6 +268,18 @@ pip install -r requirements-dev.txt
 
 将插件放入 AstrBot 插件目录后，在 AstrBot WebUI 中重载即可。  
 After placing the plugin in your AstrBot plugin directory, reload it in AstrBot WebUI.
+
+## 测试 / Tests
+
+测试不依赖 AstrBot 运行时，`tests/` 下的桩模块会替代框架接口：  
+The tests do not need a running AstrBot; the stub under `tests/` stands in for the framework:
+
+```bash
+pytest -q
+```
+
+覆盖范围包括告警文案、磁盘告警归因、会话键、指令正则、背景缓存与配置 schema 一致性。  
+It covers alert wording, disk alert attribution, session keys, command regexes, background caching, and config schema consistency.
 
 ## 常见问题 / FAQ
 

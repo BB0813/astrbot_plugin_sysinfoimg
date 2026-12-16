@@ -23,6 +23,14 @@ Thumbs.db
 
 # Local build / release
 release_upload_*/
+dist/
 
 # Local images or temp files
 *.log
+
+# Runtime state (normally kept in AstrBot's data dir; these paths are the
+# fallback when the plugin runs outside AstrBot)
+data/
+system_history.json
+system_history.json.tmp
+auto_tasks.json
