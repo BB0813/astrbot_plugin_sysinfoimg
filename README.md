@@ -224,12 +224,13 @@ This repository already includes automatic contributor maintenance:
   Update timing: manual trigger, push to `main` / `master`, and weekly schedule
 
 <!-- CONTRIBUTORS:START -->
-- github-actions[bot] - 42 commits
+- github-actions[bot] - 43 commits
 - Soulter - 32 commits
 - Claude - 16 commits
 - Binbim_ProMax - 11 commits
 - BB0813 - 7 commits
 - EIA - 1 commits
+- Huang Binqi - 1 commits
 <!-- CONTRIBUTORS:END -->
 
 完整贡献者表见 `CONTRIBUTORS.md`。  
