@@ -45,19 +45,21 @@ Status: completed in V2.8.1
 
 ### Phase 4 - Profiles and Layout Presets (V2.9.x)
 
-Status: planned
+Status: first version delivered
 
 - Add named profiles for chat, personal, and lightweight views.
 - Add horizontal, compact, system-only, and AstrBot-only layouts.
-- Add more scene-oriented output modes.
+- Add more scene-oriented output modes: a profile or layout can be selected
+  straight from the command, for example `/sysinfo chat`.
 
 ### Phase 5 - Visual Config Page (V3.0.x)
 
-Status: planned
+Status: first version delivered
 
 - Add an AstrBot Plugin Page for live preview.
 - Preview theme, background, colors, and layout in real time.
 - Export a recommended config from the preview page.
+- Save the previewed configuration straight back to the plugin config.
 
 ## Principles
 

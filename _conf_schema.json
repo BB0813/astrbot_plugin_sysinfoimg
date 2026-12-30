@@ -4,6 +4,62 @@
     "type": "string",
     "default": "系统状态"
   },
+  "profile": {
+    "description": "预设档位：default 完整、chat 聊天友好、personal 详细、lightweight 精简",
+    "type": "string",
+    "options": [
+      "default",
+      "chat",
+      "personal",
+      "lightweight"
+    ],
+    "default": "default"
+  },
+  "layout": {
+    "description": "布局预设：vertical 竖版、horizontal 横版、compact 紧凑、system_only 仅系统、astrbot_only 仅 AstrBot",
+    "type": "string",
+    "options": [
+      "vertical",
+      "horizontal",
+      "compact",
+      "system_only",
+      "astrbot_only"
+    ],
+    "default": "vertical"
+  },
+  "output_mode": {
+    "description": "输出模式：single 单图；split 拆成 AstrBot 统计与系统状态两张图",
+    "type": "string",
+    "options": [
+      "single",
+      "split"
+    ],
+    "default": "single"
+  },
+  "show_astrbot_stats": {
+    "description": "显示 AstrBot 统计版块（平台、消息、Token）",
+    "type": "bool",
+    "default": true
+  },
+  "show_system_metrics": {
+    "description": "显示系统状态版块（CPU、内存、磁盘、历史趋势、明细）",
+    "type": "bool",
+    "default": true
+  },
+  "show_token_top": {
+    "description": "显示 Token Top 榜单；关闭可让单图更短",
+    "type": "bool",
+    "default": true
+  },
+  "density": {
+    "description": "排版密度：normal 常规、compact 紧凑",
+    "type": "string",
+    "options": [
+      "normal",
+      "compact"
+    ],
+    "default": "normal"
+  },
   "background_mode": {
     "description": "背景类型",
     "type": "string",
@@ -236,37 +292,37 @@
     "default": true
   },
   "enable_deep_host_metrics": {
-    "description": "??????????",
+    "description": "开启深度主机指标采集",
     "type": "bool",
     "default": true
   },
   "show_battery_card": {
-    "description": "??????",
+    "description": "显示电池卡片",
     "type": "bool",
     "default": true
   },
   "show_temperature_card": {
-    "description": "??????",
+    "description": "显示温度卡片",
     "type": "bool",
     "default": true
   },
   "show_gpu_card": {
-    "description": "?? GPU ??",
+    "description": "显示 GPU 卡片",
     "type": "bool",
     "default": true
   },
   "show_container_card": {
-    "description": "??????",
+    "description": "显示容器卡片",
     "type": "bool",
     "default": true
   },
   "alert_gpu_percent": {
-    "description": "GPU ?????0 ????",
+    "description": "GPU 告警阈值，0 表示禁用",
     "type": "int",
     "default": 95
   },
   "alert_temperature_c": {
-    "description": "????????????0 ????",
+    "description": "温度告警阈值（摄氏度），0 表示禁用",
     "type": "int",
     "default": 85
   },

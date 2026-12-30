@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>系统状态图片插件 - 配置预览</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header class="page-header">
+        <div>
+            <div class="eyebrow">SYSINFOIMG</div>
+            <h1>看板配置预览</h1>
+            <p class="subtitle">调整主题、配色与档位，右侧会实时渲染出实际效果。满意后可以一键保存或导出配置。</p>
+        </div>
+        <div class="header-actions">
+            <button id="export-btn" class="btn btn-ghost" type="button">导出配置</button>
+            <button id="save-btn" class="btn btn-primary" type="button">保存到插件</button>
+        </div>
+    </header>
+
+    <div class="layout">
+        <aside class="controls">
+            <section class="control-group">
+                <h2>预设</h2>
+                <label class="field">
+                    <span>档位 Profile</span>
+                    <select id="profile"></select>
+                </label>
+                <label class="field">
+                    <span>布局 Layout</span>
+                    <select id="layout"></select>
+                </label>
+            </section>
+
+            <section class="control-group">
+                <h2>外观</h2>
+                <label class="field">
+                    <span>主题 Theme</span>
+                    <select id="theme"></select>
+                </label>
+                <label class="field">
+                    <span>背景模式</span>
+                    <select id="background_mode">
+                        <option value="none">无</option>
+                        <option value="url">网络图片</option>
+                        <option value="file">本地文件</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>背景链接</span>
+                    <input id="background_url" type="text" placeholder="https://...">
+                </label>
+                <label class="field">
+                    <span>背景文件</span>
+                    <input id="background_file" type="text" placeholder="path/to/image.png">
+                </label>
+                <label class="field">
+                    <span>背景填充</span>
+                    <select id="background_fit">
+                        <option value="cover">cover</option>
+                        <option value="contain">contain</option>
+                        <option value="fill">fill</option>
+                    </select>
+                </label>
+                <label class="field field-color">
+                    <span>强调色</span>
+                    <input id="accent_color" type="color">
+                    <input id="accent_color_text" type="text" spellcheck="false">
+                </label>
+                <label class="field field-color">
+                    <span>文字色</span>
+                    <input id="text_color" type="color">
+                    <input id="text_color_text" type="text" spellcheck="false">
+                </label>
+            </section>
+
+            <section class="control-group">
+                <h2>尺寸</h2>
+                <label class="field">
+                    <span>逻辑宽度 <b id="width_value"></b></span>
+                    <input id="width" type="range" min="960" max="1400" step="20">
+                </label>
+                <label class="field">
+                    <span>渲染倍数 <b id="render_scale_value"></b></span>
+                    <input id="render_scale" type="range" min="1" max="4" step="1">
+                </label>
+            </section>
+
+            <section class="control-group">
+                <h2>板块</h2>
+                <label class="toggle"><input id="show_cpu" type="checkbox"><span>CPU</span></label>
+                <label class="toggle"><input id="show_memory" type="checkbox"><span>内存</span></label>
+                <label class="toggle"><input id="show_swap" type="checkbox"><span>Swap</span></label>
+                <label class="toggle"><input id="show_disk" type="checkbox"><span>磁盘</span></label>
+                <label class="toggle"><input id="show_network" type="checkbox"><span>网络</span></label>
+                <label class="toggle"><input id="show_top_processes" type="checkbox"><span>进程榜单</span></label>
+                <label class="toggle"><input id="show_system_history_panel" type="checkbox"><span>历史趋势</span></label>
+            </section>
+
+            <section class="control-group">
+                <h2>其他</h2>
+                <label class="field">
+                    <span>界面语言</span>
+                    <select id="locale">
+                        <option value="zh">中文</option>
+                        <option value="en">English</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>右下角面板</span>
+                    <select id="bottom_right_panel">
+                        <option value="processes">进程榜单</option>
+                        <option value="net_ifaces">网卡明细</option>
+                        <option value="summary">摘要</option>
+                        <option value="deep_host">深度主机指标</option>
+                        <option value="none">无</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>标题</span>
+                    <input id="title" type="text" placeholder="系统状态">
+                </label>
+            </section>
+        </aside>
+
+        <main class="preview">
+            <div class="preview-head">
+                <span id="status" class="status">准备中…</span>
+                <span class="preview-hint">预览使用当前主机的实时数据</span>
+            </div>
+            <div class="preview-frame">
+                <img id="preview-image" alt="预览">
+                <div id="preview-empty" class="preview-empty">调整左侧选项后点击“刷新预览”</div>
+            </div>
+            <div class="preview-actions">
+                <button id="refresh-btn" class="btn btn-primary" type="button">刷新预览</button>
+                <button id="reset-btn" class="btn btn-ghost" type="button">恢复当前配置</button>
+            </div>
+        </main>
+    </div>
+
+    <div id="toast" class="toast" hidden></div>
+    <script src="app.js"></script>
+</body>
+</html>

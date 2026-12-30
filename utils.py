@@ -7,37 +7,115 @@ from typing import Dict, Any, Optional, Tuple
 
 logger = logging.getLogger("astrbot")
 
+_DISTRO_CACHE: Optional[str] = None
+
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+_PLUGIN_DATA_DIR_CACHE: Optional[str] = None
+
+
+def get_plugin_data_dir(plugin_name: str = "sysinfoimg") -> str:
+    """Return a writable directory for this plugin's runtime state.
+
+    AstrBot keeps plugin runtime data under ``<data>/plugin_data/<plugin>/``,
+    which is removed when the plugin is uninstalled. Writing history samples
+    and task state into the plugin source tree instead would leave untracked
+    files behind on every install and, on a checkout, commit host telemetry
+    into version control.
+
+    Falls back to a local ``data/`` directory when AstrBot is not importable
+    (tests, manual runs) or when the AstrBot data directory is not writable.
+    """
+    global _PLUGIN_DATA_DIR_CACHE
+    if _PLUGIN_DATA_DIR_CACHE is not None:
+        return _PLUGIN_DATA_DIR_CACHE
+
+    candidates = []
+    try:
+        from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+        candidates.append(os.path.join(get_astrbot_data_path(), "plugin_data", plugin_name))
+    except Exception:
+        pass
+    candidates.append(os.path.join(CURRENT_DIR, "data"))
+
+    for path in candidates:
+        try:
+            os.makedirs(path, exist_ok=True)
+            probe = os.path.join(path, ".write_probe")
+            with open(probe, "w", encoding="utf-8") as file:
+                file.write("ok")
+            os.remove(probe)
+            _PLUGIN_DATA_DIR_CACHE = path
+            return path
+        except Exception:
+            continue
+
+    _PLUGIN_DATA_DIR_CACHE = CURRENT_DIR
+    return CURRENT_DIR
+
+
+def migrate_runtime_file(legacy_path: str, target_path: str) -> None:
+    """Move a runtime file from the plugin directory into the data directory.
+
+    Older releases stored their runtime files next to the plugin source. The
+    first run after the upgrade moves them over so existing history samples
+    and scheduled tasks are not lost.
+    """
+    if not legacy_path or not target_path:
+        return
+    if os.path.abspath(legacy_path) == os.path.abspath(target_path):
+        return
+    if os.path.exists(target_path) or not os.path.exists(legacy_path):
+        return
+    try:
+        os.replace(legacy_path, target_path)
+    except Exception as exc:
+        logger.warning(f"Could not migrate {legacy_path} to {target_path}: {exc}")
+
+
 def detect_linux_distro() -> str:
-    """Detect Linux distribution."""
+    """Detect Linux distribution.
+
+    The result cannot change while the process is running, so it is cached:
+    the lookup shells out to ``lsb_release`` on hosts without /etc/os-release.
+    """
+    global _DISTRO_CACHE
+    if _DISTRO_CACHE is not None:
+        return _DISTRO_CACHE
+
+    result = "unknown"
     try:
         if os.path.exists('/etc/os-release'):
             with open('/etc/os-release', 'r') as f:
                 for line in f:
                     if line.startswith('ID='):
-                        return line.split('=')[1].strip().strip('"').lower()
+                        result = line.split('=')[1].strip().strip('"').lower()
+                        break
 
-        try:
-            result = subprocess.run(['lsb_release', '-i'], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            if result.stdout:
-                return result.stdout.split(':')[1].strip().lower()
-        except Exception:
-            pass
+        if result == "unknown":
+            try:
+                proc = subprocess.run(['lsb_release', '-i'], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                if proc.stdout:
+                    result = proc.stdout.split(':')[1].strip().lower()
+            except Exception:
+                pass
 
-        if os.path.exists('/usr/bin/apt-get'):
-            return 'ubuntu'
-        if os.path.exists('/usr/bin/dnf'):
-            return 'fedora'
-        if os.path.exists('/usr/bin/yum'):
-            return 'centos'
-        if os.path.exists('/usr/bin/zypper'):
-            return 'opensuse'
-        if os.path.exists('/usr/bin/pacman'):
-            return 'arch'
-
-        return 'unknown'
+        if result == "unknown":
+            if os.path.exists('/usr/bin/apt-get'):
+                result = 'ubuntu'
+            elif os.path.exists('/usr/bin/dnf'):
+                result = 'fedora'
+            elif os.path.exists('/usr/bin/yum'):
+                result = 'centos'
+            elif os.path.exists('/usr/bin/zypper'):
+                result = 'opensuse'
+            elif os.path.exists('/usr/bin/pacman'):
+                result = 'arch'
     except Exception as e:
         logger.warning(f"Failed to detect Linux distro: {e}")
-        return 'unknown'
+        result = 'unknown'
+
+    _DISTRO_CACHE = result
+    return result
 
 COMMON_CHINESE_FONT_PATHS = [
     "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
@@ -95,7 +173,7 @@ def install_chinese_fonts():
 
 def fmt_bytes(n: int) -> str:
     """Format bytes to human-readable string."""
-    units = ["B", "KB", "MB", "GB", "TB"]
+    units = ["B", "KB", "MB", "GB", "TB", "PB"]
     step = 0
     value = float(n)
     while value >= 1024 and step < len(units) - 1:
@@ -116,11 +194,14 @@ def fmt_duration(seconds: float) -> str:
 
 def fmt_rate(b_per_sec: float) -> str:
     """Format bytes per second to rate string."""
-    if b_per_sec < 1024:
-        return f"{int(b_per_sec)} B/s"
-    if b_per_sec < 1024 * 1024:
-        return f"{b_per_sec / 1024:.1f} KB/s"
-    return f"{b_per_sec / 1024 / 1024:.1f} MB/s"
+    value = float(b_per_sec)
+    if value < 1024:
+        return f"{int(value)} B/s"
+    if value < 1024 * 1024:
+        return f"{value / 1024:.1f} KB/s"
+    if value < 1024 * 1024 * 1024:
+        return f"{value / 1024 / 1024:.1f} MB/s"
+    return f"{value / 1024 / 1024 / 1024:.2f} GB/s"
 
 def merge_config(plugin_config: Dict[str, Any],
                  session_config: Optional[Dict[str, Any]],
@@ -135,6 +216,28 @@ def merge_config(plugin_config: Dict[str, Any],
             if value is not None:
                 effective[key] = value
     return effective
+
+_MIME_BY_EXT = {
+    "jpg": "jpeg",
+    "jpeg": "jpeg",
+    "png": "png",
+    "webp": "webp",
+    "gif": "gif",
+    "bmp": "bmp",
+    "svg": "svg+xml",
+    "avif": "avif",
+}
+
+# Cache of base64-encoded background files keyed by (resolved path, mtime, size).
+# Scheduled reports re-render the same background over and over, so re-reading and
+# re-encoding the file every time is pure overhead.
+_BACKGROUND_CACHE: Dict[str, Tuple[str, str]] = {}
+
+
+def _background_mime(ext: str) -> str:
+    key = (ext or "").strip().lower().lstrip(".")
+    return f"image/{_MIME_BY_EXT.get(key, key or 'jpeg')}"
+
 
 def resolve_background(mode: str,
                        url: str,
@@ -162,11 +265,18 @@ def resolve_background(mode: str,
                     else:
                         fp = os.path.join(os.path.dirname(__file__), fp)
 
-            with open(fp, "rb") as f:
-                data = f.read()
-            ext = os.path.splitext(fp)[1][1:] or "jpeg"
-            mime = f"image/{ext}"
-            bg_image = "data:" + mime + ";base64," + base64.b64encode(data).decode()
+            stat = os.stat(fp)
+            cache_key = os.path.abspath(fp)
+            cached = _BACKGROUND_CACHE.get(cache_key)
+            if cached and cached[0] == str(stat.st_mtime_ns) and cached[1] == str(stat.st_size):
+                bg_image = cached[2]
+            else:
+                with open(fp, "rb") as f:
+                    data = f.read()
+                ext = os.path.splitext(fp)[1][1:] or "jpeg"
+                encoded = "data:" + _background_mime(ext) + ";base64," + base64.b64encode(data).decode()
+                _BACKGROUND_CACHE[cache_key] = (str(stat.st_mtime_ns), str(stat.st_size), encoded)
+                bg_image = encoded
         except Exception:
             bg_image = ""
 
@@ -269,3 +379,59 @@ def get_labels(locale: str) -> Dict[str, str]:
         else:
             labels[f"label_{key}"] = LABELS["en"][key]
     return labels
+
+
+MESSAGES = {
+    "zh": {
+        "render_failed": "生成图片失败，请检查日志。",
+        "invalid_hours": "请输入有效的小时数，例如：/sysinfo_history 24。",
+        "auto_usage": "请提供间隔分钟数，例如：sysinfo_auto 60。输入 off 关闭。",
+        "alert_usage": "请使用 /sysinfo_alert <分钟> 开启阈值告警，输入 status 查看状态，输入 off 关闭。",
+        "session_info_failed": "无法获取会话信息：{error}",
+        "auto_disabled": "已关闭当前会话的自动发送。",
+        "auto_not_enabled": "当前会话没有开启定时发送。",
+        "alert_disabled": "已关闭当前会话的阈值告警。",
+        "alert_not_enabled": "当前会话没有开启阈值告警。",
+        "invalid_interval": "间隔必须大于等于 1 分钟。",
+        "invalid_minutes": "请输入有效的分钟数。",
+        "auto_enabled": "✅ 已开启自动发送，每 {minutes} 分钟发送一次。",
+        "alert_enabled": "✅ 已开启阈值告警，每 {minutes} 分钟检查一次。",
+        "test_send_failed": "❌ 测试发送失败，请检查日志。",
+        "alert_status_normal": "当前状态正常。",
+        "report_title": "定时报告",
+        "test_title": "测试报告",
+        "history_title": "系统历史趋势",
+        "split_title_astrbot": "AstrBot 统计",
+        "split_title_system": "系统状态",
+    },
+    "en": {
+        "render_failed": "Failed to generate the image, please check the logs.",
+        "invalid_hours": "Please enter a valid number of hours, for example: /sysinfo_history 24.",
+        "auto_usage": "Please provide the interval in minutes, for example: sysinfo_auto 60. Use off to disable.",
+        "alert_usage": "Use /sysinfo_alert <minutes> to enable threshold alerts, status to inspect, off to disable.",
+        "session_info_failed": "Could not resolve the session information: {error}",
+        "auto_disabled": "Scheduled reporting has been disabled for this session.",
+        "auto_not_enabled": "Scheduled reporting is not enabled for this session.",
+        "alert_disabled": "Threshold alerts have been disabled for this session.",
+        "alert_not_enabled": "Threshold alerts are not enabled for this session.",
+        "invalid_interval": "The interval must be at least 1 minute.",
+        "invalid_minutes": "Please enter a valid number of minutes.",
+        "auto_enabled": "✅ Scheduled reporting enabled, sending every {minutes} minutes.",
+        "alert_enabled": "✅ Threshold alerts enabled, checking every {minutes} minutes.",
+        "test_send_failed": "❌ The test render failed, please check the logs.",
+        "alert_status_normal": "Current status is normal.",
+        "report_title": "Scheduled Report",
+        "test_title": "Test Report",
+        "history_title": "System History",
+        "split_title_astrbot": "AstrBot Stats",
+        "split_title_system": "System Status",
+    },
+}
+
+
+def get_messages(locale: str) -> Dict[str, str]:
+    """Return the user-facing message catalog for the given locale."""
+    if locale not in MESSAGES:
+        locale = "en"
+    return dict(MESSAGES[locale])
+
